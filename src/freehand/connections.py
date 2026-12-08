@@ -326,7 +326,10 @@ def picker_config(cid: str | None, cwd: Path) -> dict:
     for key in (*session.CONNECTION_SETTINGS, "accounts", "model_defaults", "connection_id"):
         cfg.pop(key, None)
     prov = providers.get(config.get("provider") or providers.RESPONSES)
-    cfg.update(provider=prov.name, api_base=prov.api_base, api_key_env=prov.api_key_env, auth="auto", gateway=None)
+    # A Chat Completions address is always a third party: listing its models sends a key only from a variable the
+    # profile names, never the provider's own.
+    key_env = None if prov.name == providers.CHAT else prov.api_key_env
+    cfg.update(provider=prov.name, api_base=prov.api_base, api_key_env=key_env, auth="auto", gateway=None)
     cfg.update(config)
     # A profile without an explicit model runs the provider's default (new_config sets it); current answers it.
     cfg.setdefault("model", session.DEFAULT_MODELS.get(prov.name))
