@@ -95,11 +95,19 @@ def post_form(url: str, fields: dict[str, str], timeout: float = 60) -> dict[str
     return json.loads(raw) if raw.strip() else {}
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None                     # urllib then raises HTTPError for the 3xx itself
+
+
 def get_json(url: str, token: str | None = None, timeout: float = 60) -> Any:
     headers = {"Accept": "application/json"}
+    open_ = urllib.request.urlopen
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as resp:
+        # A redirect would copy the Authorization header to the new host or scheme; treat 3xx as an error.
+        open_ = urllib.request.build_opener(_NoRedirect).open
+    with open_(urllib.request.Request(url, headers=headers), timeout=timeout) as resp:
         return json.loads(resp.read())
 
 
