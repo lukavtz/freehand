@@ -652,6 +652,26 @@ def test_the_gateway_setting_picks_the_api_from_the_model_name(tmp_path):
     assert pinned["model"] == "gw-gpt-6-astra" and pinned["accounts"] == {"gw-": "team-a"}
 
 
+def test_a_gateway_without_a_named_key_variable_sends_a_key_on_every_route(tmp_path):
+    """A gateway is the person's own configured address, so a gemini-* route through it names the provider's default
+    variable as the Responses and Anthropic routes do; a Chat Completions service typed directly sends none."""
+    from freehand.runtime import agent
+    session.save_setting("gateway", {"api_base": "http://127.0.0.1:4000/v1"})
+    session.save_setting("model", "gw-gpt-6-astra")
+    for model, name, default in (("gw-gpt-6-astra", "openai-responses", "OPENAI_API_KEY"),
+                                 ("gw-gemini-4-carbon", "openai-chat", "OPENAI_API_KEY"),
+                                 ("gw-claude-opus-5-5", "anthropic", "ANTHROPIC_API_KEY")):
+        cfg = session.new_config(tmp_path, interactive=True, overrides={"model": model})
+        assert cfg["provider"] == name
+        assert agent.key_env(cfg, providers.get(name)) == default     # the key the runtime will actually send
+    gemini = session.new_config(tmp_path, interactive=True, overrides={"model": "gw-gemini-4-carbon"})
+    assert gemini["api_key_env"] == "OPENAI_API_KEY"                 # named, not left to a fallback the chat route lacks
+    session.save_setting("gateway", None)
+    direct = session.new_config(tmp_path, interactive=True,
+                                overrides={"provider": "openai-chat", "api_base": "https://third.example/v1"})
+    assert agent.key_env(direct, providers.get("openai-chat")) is None
+
+
 def test_model_switches_a_live_session_from_gpt_to_claude_and_back(tmp_path, monkeypatch):
     from fakes import FakeResponses, call, say
     from repl_driver import Driver, wait_until
