@@ -401,7 +401,10 @@ def cmd_models(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return 1
     try:
-        if name == providers.RESPONSES and not gw and auth.Store().has_login():
+        # The sign-in token is OpenAI's own: it goes to OpenAI's own address only, and never beside a key variable
+        # named on the command line (agent.plan_signs).
+        if (name == providers.RESPONSES and not gw and not given_env
+                and base.rstrip("/") == prov.api_base.rstrip("/") and auth.Store().has_login()):
             # Not shortened: the server rotates the refresh token before it answers, so a refresh cut off at 5 s
             # leaves a retired token behind and the next refresh signs the person out.
             token = auth.Store().access_token()

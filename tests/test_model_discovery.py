@@ -172,6 +172,28 @@ def test_chatgpt_cli_bounds_signin_and_model_requests(monkeypatch, capsys):
     assert not capsys.readouterr().err
 
 
+def test_models_command_keeps_the_signin_token_off_an_address_it_was_not_issued_for(monkeypatch, capsys):
+    """The ChatGPT sign-in goes only to OpenAI's own Responses address, and never beside a key variable of its own."""
+    session.write_settings({"provider": "openai-responses", "auth": "chatgpt"})
+    monkeypatch.setenv("THIRD_KEY", "sk-third-party")
+    monkeypatch.setattr(auth.Store, "has_login", lambda self: True)
+    monkeypatch.setattr(auth.Store, "access_token", lambda self, *a, **k: "signin-token-fixture")
+    seen = []
+    monkeypatch.setattr(auth, "list_models", lambda token, base, timeout=5: seen.append((token, base)) or [])
+    monkeypatch.setattr(session, "refresh_models", lambda *a, **k: [])
+
+    def call(**flags):
+        assert cli.cmd_models(argparse.Namespace(provider="openai-responses", sync=False, **flags)) == 0
+
+    call(api_base="https://third.example/v1", api_key_env="THIRD_KEY")
+    call(api_base="https://third.example/v1", api_key_env=None)
+    call(api_base=None, api_key_env=None)
+    assert seen == [("sk-third-party", "https://third.example/v1"),
+                    (None, "https://third.example/v1"),
+                    ("signin-token-fixture", "https://api.openai.com/v1")]
+    assert not capsys.readouterr().err
+
+
 @pytest.mark.parametrize("provider", ["anthropic", "openai-chat"])
 def test_cli_times_out_without_retrying_a_silent_service(client, model_service, provider):
     configure(client, model_service, provider)
