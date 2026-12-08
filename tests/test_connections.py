@@ -328,5 +328,6 @@ def test_a_chat_connection_without_a_named_variable_reports_no_credential(client
     monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-must-not-leave")
     config = {"provider": "openai-chat", "api_base": "https://x.example/v1", "model": "m", "auth": "api_key"}
     assert connections.credential(config) == {"source": "", "variable": "", "ready": False, "saved": False}
+    assert connections.credential({**config, "auth": "none"})["ready"] is True   # needs no key at all
     assert post(client, id="current", name="Current", config=config)[0] == 200
     assert client.request("/api/state")[1]["ready"] is False
