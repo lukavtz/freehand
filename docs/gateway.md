@@ -37,8 +37,9 @@ sets those itself.
 freehand models --api-base https://example.com/v1 --api-key-env EXAMPLE_API_KEY
 ```
 
-lists the models of an address that is not configured yet, with `--provider` for another provider's. Nothing is
-written, and the ChatGPT sign-in is used only at OpenAI's own address.
+lists the models of an address that is not configured yet, with `--provider` for another provider's. It leaves
+`config.json` alone and adds no key to `auth.json`. A Claude address (`--provider anthropic`) caches its model list
+in `~/.freehand/models.json`. The ChatGPT sign-in is used only at OpenAI's own address.
 
 ## Pinning an account
 
