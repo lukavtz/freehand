@@ -70,7 +70,8 @@ def test_a_401_from_a_chat_completions_address_without_a_key_names_the_flag(tmp_
     agent = Agent(h)
     agent.start()                                    # reads the session's config.json and prompt.md
     text = agent.failure_text(ModelError(401, '{"error": {"message": "bad key"}}'))
-    assert "--api-key-env" in text and "$OPENAI_API_KEY" not in text
+    assert "--api-key-env" in text and "login --key-env" in text
+    assert "$OPENAI_API_KEY" not in text and "save one with freehand login." not in text
 
 
 def test_a_saved_api_key_signs_requests_and_is_never_printed(tmp_path, monkeypatch, capsys, isolated_home):

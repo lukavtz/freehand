@@ -1236,8 +1236,8 @@ class Agent:
             if chatgpt:
                 fix = f"Run {self.login_hint} to sign in again."
             elif not env:
-                fix = ("No API key is sent to this address: name the variable holding one with --api-key-env NAME "
-                       f"(or save one with {self.login_hint}).")
+                fix = ("No API key is sent to this address: name the variable holding one with --api-key-env NAME, "
+                       "or save a key under a new name with `freehand login --key-env NAME`.")
             else:
                 fix = f"Check the key in ${env}, or save a new one with {self.login_hint}."
             return f"{host} did not accept the {'ChatGPT sign-in' if chatgpt else 'API key'} (HTTP 401): {detail} {fix}"
