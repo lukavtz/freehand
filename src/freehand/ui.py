@@ -2696,6 +2696,9 @@ class Interactive:
         if name is None:
             self.say("Nothing was saved.", "dim")
             return False
+        if len(name.strip()) > 80:                       # the same limit mutate enforces, before the rest is asked
+            self.say("Name the connection (1–80 characters). Nothing was saved.", "err")
+            return False
         base = self.ask("Address", "The service's API address, usually ending in /v1.")
         if base is None:
             self.say("Nothing was saved.", "dim")

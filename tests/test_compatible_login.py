@@ -153,6 +153,19 @@ def test_an_address_that_is_not_an_endpoint_is_refused_before_anything_is_saved(
     assert session.settings_path().read_bytes() == before
 
 
+def test_an_over_long_name_is_refused_before_anything_else_is_asked(client, monkeypatch):
+    monkeypatch.setattr(auth, "list_models", lambda *args, **kwargs: pytest.fail("nothing must be discovered"))
+    before = session.settings_path().read_bytes()
+    app = ui.Interactive(session_dir(client), client.hub.cwd, pt_output=DummyOutput())
+    asked = answers(app, ["n" * 81])                     # no address, no key: the name alone must end the dialog
+    said = []
+    app.say = lambda text, style="": said.append(text)
+    assert app.login_compatible() is False
+    assert asked == [("ask", "Name")]
+    assert any("80" in text and "Nothing was saved." in text for text in said)
+    assert session.settings_path().read_bytes() == before
+
+
 def test_a_service_that_cannot_list_models_takes_the_model_id_typed(client, monkeypatch):
     app = ui.Interactive(session_dir(client), client.hub.cwd, pt_output=DummyOutput())
     lists(monkeypatch, fail=LookupError("fixture-private"))
