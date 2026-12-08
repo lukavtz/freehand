@@ -211,7 +211,10 @@ def gateway_route(model: str, gw: dict[str, Any]) -> dict[str, Any]:
         return {"provider": providers.ANTHROPIC, **route,
                 "api_base": gw.get("anthropic_api_base") or (base[:-3] if base.endswith("/v1") else base)}
     if "gemini-" in model:
-        return {"provider": providers.CHAT, "api_base": base, **route}
+        # A gateway is the person's own configured address, so this route may use the provider's default variable as
+        # the Responses and Anthropic routes do; key_env() drops the fallback only for a third-party address.
+        return {"provider": providers.CHAT, "api_base": base, **route,
+                "api_key_env": gw.get("api_key_env") or providers.Chat.api_key_env}
     return {"provider": providers.RESPONSES, "api_base": base, **route}
 
 
