@@ -14,8 +14,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 import freehand
+from fake_providers import FakeChat
 from fakes import (FakeResponses, call, developer_texts, expected_prompt, load_runtime, make_session, meta, run_runner,
                    say, send_sse, transcript)
+from freehand.runtime import auth
 
 
 def serve(handler_cls):
@@ -184,6 +186,33 @@ def test_api_key_is_sent_only_from_the_configured_variable(tmp_path, monkeypatch
     finally:
         srv.close()
     assert "Authorization" not in srv.headers[0]
+
+
+def test_a_chat_completions_address_is_never_sent_the_providers_own_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-must-not-leave")
+    auth.Store().set_api_key("OPENAI_API_KEY", "sk-openai-saved-must-not-leave")
+    srv = FakeChat([{"content": "ok"}])
+    try:
+        h = make_session(tmp_path, srv.url + "/v1", provider="openai-chat", model="some/model",
+                         pricing_per_token=None)                 # no api_key_env: the provider default must not apply
+        assert load_runtime(h).Agent(h).run() == 0
+    finally:
+        srv.close()
+    assert "authorization" not in srv.headers[0]
+    assert "sk-openai" not in (h / "config.json").read_text()
+
+
+def test_a_chat_completions_address_is_sent_the_key_its_config_names(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-must-not-leave")
+    monkeypatch.setenv("FREEHAND_CONNECTION_ABC_API_KEY", "sk-connection-key")
+    srv = FakeChat([{"content": "ok"}])
+    try:
+        h = make_session(tmp_path, srv.url + "/v1", provider="openai-chat", model="some/model",
+                         api_key_env="FREEHAND_CONNECTION_ABC_API_KEY", pricing_per_token=None)
+        assert load_runtime(h).Agent(h).run() == 0
+    finally:
+        srv.close()
+    assert srv.headers[0]["authorization"] == "Bearer sk-connection-key"
 
 
 def test_unknown_model_shows_no_cost_and_known_model_uses_builtin_price(tmp_path):

@@ -544,6 +544,13 @@ def test_service_presets_configure_chat_sessions(tmp_path, monkeypatch, capsys):
     assert cfg["context_window"] == 1048576
 
 
+def test_a_chat_completions_session_names_no_key_variable_of_the_providers_own(tmp_path):
+    # a hand-written config.json: the third party's address, and no variable named
+    overrides = {"provider": "openai-chat", "model": "m", "api_base": "https://third-party.example/v1"}
+    cfg = json.loads((session.create(tmp_path, interactive=True, overrides=overrides) / "config.json").read_text())
+    assert cfg["api_key_env"] is None and cfg["api_base"] == "https://third-party.example/v1"
+
+
 def test_vendor_request_fields_and_thinking_switches():
     p = providers.Chat()
 
