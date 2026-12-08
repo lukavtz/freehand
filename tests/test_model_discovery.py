@@ -227,3 +227,26 @@ def test_models_command_sends_only_the_key_variable_it_is_given(client, monkeypa
     assert cli.cmd_models(argparse.Namespace(provider="openai-chat", api_base="https://remote.example/v1",
                                              api_key_env="REMOTE_KEY", sync=False)) == 0
     assert seen == [None, "sk-remote"]
+
+
+def test_models_command_sends_no_key_to_an_address_typed_on_the_command_line(client, monkeypatch, capsys):
+    """A typed address gets no key at all unless --api-key-env names one: not the provider's, not a gateway's."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-must-not-leave")
+    monkeypatch.setenv("TYPED_KEY", "sk-typed")
+    monkeypatch.setattr(auth.Store, "has_login", lambda self: False)
+    seen = []
+    monkeypatch.setattr(auth, "list_models", lambda token, base, timeout=5: seen.append(token) or [])
+    monkeypatch.setattr(session, "refresh_models", lambda *a, **k: [])
+
+    def call(**flags):
+        assert cli.cmd_models(argparse.Namespace(provider=None, sync=False, **flags)) == 0
+
+    session.write_settings({"provider": "openai-responses"})
+    call(api_base="http://192.168.1.5:8000/v1", api_key_env=None)          # default provider, typed address
+    call(api_base="http://192.168.1.5:8000/v1", api_key_env="TYPED_KEY")   # the variable named beside it
+    session.write_settings({"provider": "openai-responses",
+                            "gateway": {"api_base": "http://127.0.0.1:4000/v1", "api_key_env": "OPENAI_API_KEY"}})
+    call(api_base="http://192.168.1.5:8000/v1", api_key_env=None)          # a gateway's key belongs to its address
+    call(api_base=None, api_key_env=None)                                  # nothing typed: unchanged
+    assert seen == [None, "sk-typed", None, "sk-openai-must-not-leave"]
+    assert not capsys.readouterr().err
