@@ -312,3 +312,21 @@ def test_listing_an_openai_responses_connection_still_sends_the_providers_own_va
     session.write_settings({"provider": "openai-responses", "auth": "api_key", "model": "m"})
     assert wb.post(client, "connection-models", id="current")[0] == 200
     assert seen[0]["api_key_env"] == "OPENAI_API_KEY"
+
+
+def test_a_key_typed_for_a_chat_connection_without_a_named_variable_is_sent_by_new_sessions(client):
+    session.write_settings({"provider": "openai-chat", "api_base": "https://x.example/v1", "model": "m"})
+    assert post(client, id="current", name="Current", config={"provider": "openai-chat",
+              "api_base": "https://x.example/v1", "model": "m"}, key="fake-typed")[0] == 200
+    env = session.read_settings()["connections"]["current"]["config"]["api_key_env"]
+    assert env == "FREEHAND_CONNECTION_CURRENT_API_KEY"
+    assert auth.Store().api_keys() == {env: "fake-typed"}
+    assert session.new_config(client.hub.cwd, interactive=True)["api_key_env"] == env
+
+
+def test_a_chat_connection_without_a_named_variable_reports_no_credential(client, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-must-not-leave")
+    config = {"provider": "openai-chat", "api_base": "https://x.example/v1", "model": "m", "auth": "api_key"}
+    assert connections.credential(config) == {"source": "", "variable": "", "ready": False, "saved": False}
+    assert post(client, id="current", name="Current", config=config)[0] == 200
+    assert client.request("/api/state")[1]["ready"] is False

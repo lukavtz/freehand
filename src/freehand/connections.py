@@ -99,7 +99,12 @@ def credential(config: dict) -> dict:
     if mode == "google":                                    # Vertex AI: the Google Cloud sign-in, never a saved key
         ready = auth.google_problem() is None
         return {"source": "sign-in" if ready else "", "variable": "", "ready": ready, "saved": False}
-    env = (config.get("gateway") or {}).get("api_key_env") or config.get("api_key_env") or prov.api_key_env
+    # A Chat Completions address is always a third party: only a variable the config names signs its calls, so with
+    # none named there is no credential to report however the provider's own variable is set.
+    env = (config.get("gateway") or {}).get("api_key_env") or config.get("api_key_env")
+    if not env and prov.name == providers.CHAT:
+        return {"source": "", "variable": "", "ready": False, "saved": False}
+    env = env or prov.api_key_env
     source = ""
     if mode == "none":
         source = "none"
@@ -258,9 +263,12 @@ def mutate(request: dict) -> dict:
             require(cid or len(profiles) < 100, "At most 100 connections may be saved.")
             cid = cid or uuid.uuid4().hex[:12]
             # Custom connections get isolated credentials unless the person explicitly shares a variable (and those
-            # signed by a sign-in, Copilot's or Google's, take none).
-            if (not config.get("api_key_env") and not config.get("gateway") and cid != "current"
-                    and config["provider"] != providers.COPILOT and config.get("auth") != "google"):
+            # signed by a sign-in, Copilot's or Google's, take none). A Chat Completions connection needs one even
+            # when it is the migrated `current` profile: the runtime never falls back to the provider's own variable
+            # there, so a key saved under it would be stored and never sent.
+            if (not config.get("api_key_env") and not config.get("gateway")
+                    and config["provider"] != providers.COPILOT and config.get("auth") != "google"
+                    and (cid != "current" or config["provider"] == providers.CHAT)):
                 config["api_key_env"] = f"FREEHAND_CONNECTION_{cid.upper()}_API_KEY"
             previous = profiles.get(cid)
             check_required = (previous is None or identity(previous["config"]) != identity(config)
