@@ -17,7 +17,7 @@ freehand check            # a few small live requests that confirm the sign-in w
 freehand --provider anthropic        # Claude through the Anthropic API (ANTHROPIC_API_KEY)
 freehand --provider openai-chat --api-base https://openrouter.ai/api/v1 --model <id> --api-key-env OPENROUTER_API_KEY
 freehand models           # the models you can use (--provider for another provider's, --sync to refresh catalog)
-freehand models --api-base <url>   # an address not configured yet: its models, nothing written (--api-key-env <VAR>)
+freehand models --api-base <url>   # an address not configured: its models; no config.json, no auth.json key
 freehand skills           # the skills a session here is told about
 freehand acp              # ACP v1 over stdio for editors and other clients (see acp.md)
 freehand web              # the same sessions in a browser window (see below)
@@ -39,7 +39,8 @@ list back at any time.
 Chat Completions: it asks for a name, the address (`https://…/v1`; HTTPS unless the host is loopback, with no
 credentials, query or fragment), an optional API key (typed unseen) and a model. The models are read from the address,
 or the ID is typed when the service lists none. The result is a named connection that new sessions use; Esc at any
-question saves nothing. `freehand models --api-base <url>` lists an address before it is set up, and writes nothing.
+question saves nothing. `freehand models --api-base <url>` lists an address before it is set up, and writes no
+`config.json` and adds no key to `auth.json`.
 
 ## Providers
 
