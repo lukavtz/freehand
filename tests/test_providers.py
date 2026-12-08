@@ -861,8 +861,17 @@ def test_request_headers_are_sent_with_every_chat_completions_request(tmp_path):
     {"X-Newline": "a\r\nX-Injected: b"}, {"X-Nul": "a\x00b"}, {"X": 1}, {"X": "v" * 2001},
     {"X-Fold": "a\r\n\tb"}, {"X-Fold2": "a\r b"}, {"X-Fold3": "a\n\tb"}, {"X-Ctl": "a\x1bb"},
     {"X-" * 51: "v"}, {f"X-{i}": "v" for i in range(51)},
-    "not-an-object", ["X", "v"]])
+    "not-an-object", ["X", "v"], {"X-Title": "Привет"}, {"X-Title": "a\u0160b"}])
 def test_invalid_request_headers_are_refused_before_a_request_is_made(tmp_path, headers):
     from freehand import workbench
     with pytest.raises(workbench.WorkbenchError):
         workbench.validate_advanced({"request_headers": headers})
+
+
+def test_request_header_values_must_be_encodable_as_latin_1():
+    """http.client.putheader encodes a header value as latin-1, so anything else would raise UnicodeEncodeError
+    inside the turn; the validator refuses it up front."""
+    from freehand import workbench
+    with pytest.raises(workbench.WorkbenchError):
+        workbench.validate_advanced({"request_headers": {"X-Title": "Привет"}})
+    workbench.validate_advanced({"request_headers": {"X-Title": "café"}})
