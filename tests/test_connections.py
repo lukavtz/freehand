@@ -279,3 +279,36 @@ def test_gateway_model_options_apply_even_when_route_uses_another_protocol(clien
     cfg = session.new_config(client.hub.cwd, interactive=True)
     assert cfg["provider"] == "anthropic" and cfg["context_window"] == 48000
     assert cfg["max_output_tokens"] == 500
+
+
+def test_listing_a_chat_completions_connection_sends_no_key_of_the_providers_own(client, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-must-not-leave")
+    seen = []
+    monkeypatch.setattr(ui, "list_models", lambda cfg: seen.append(cfg.copy()) or ["remote-a"])
+    session.write_settings({"provider": "openai-chat", "api_base": "https://third-party.example/v1",
+                            "auth": "api_key", "model": "m"})
+    assert wb.post(client, "connection-models", id="current")[0] == 200
+    assert seen[0]["api_key_env"] != "OPENAI_API_KEY"
+    assert "sk-openai-must-not-leave" not in json.dumps(seen[0])
+
+
+def test_listing_a_chat_completions_connection_sends_the_variable_its_profile_names(client, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-must-not-leave")
+    seen = []
+    monkeypatch.setattr(ui, "list_models", lambda cfg: seen.append(cfg.copy()) or ["remote-a"])
+    cid = add(client, "Third party", {"provider": "openai-chat", "api_base": "https://third-party.example/v1",
+                                      "auth": "api_key", "model": "m"})
+    env = f"FREEHAND_CONNECTION_{cid.upper()}_API_KEY"
+    assert session.read_settings()["connections"][cid]["config"]["api_key_env"] == env
+    assert wb.post(client, "connection-models", id=cid)[0] == 200
+    assert seen[0]["api_key_env"] == env
+    assert "sk-openai-must-not-leave" not in json.dumps(seen[0])
+
+
+def test_listing_an_openai_responses_connection_still_sends_the_providers_own_variable(client, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-may-leave")
+    seen = []
+    monkeypatch.setattr(ui, "list_models", lambda cfg: seen.append(cfg.copy()) or ["remote-a"])
+    session.write_settings({"provider": "openai-responses", "auth": "api_key", "model": "m"})
+    assert wb.post(client, "connection-models", id="current")[0] == 200
+    assert seen[0]["api_key_env"] == "OPENAI_API_KEY"
