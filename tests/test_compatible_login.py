@@ -149,6 +149,22 @@ def test_a_service_that_cannot_list_models_takes_the_model_id_typed(client, monk
     assert "fixture-private" not in " ".join(said)
 
 
+def test_escape_sequences_in_a_model_id_are_not_echoed_raw(client, monkeypatch):
+    """A model ID the service names (typed here after discovery fails) must not put escapes on the terminal."""
+    app = ui.Interactive(session_dir(client), client.hub.cwd, pt_output=DummyOutput())
+    lists(monkeypatch, fail=LookupError("fixture-private"))
+    hostile = "evil\x1b[31m\rred\n\x1b]0;pwned\x07model"
+    said = []
+    app.say = lambda text, style="": said.append(text)
+    answers(app, ["Hostile", "https://hostile.example/v1", "", hostile])
+    assert app.login_compatible() is True
+    saved = next(i for i in connections.overview()["items"] if i["name"] == "Hostile")
+    assert saved["config"]["model"] == hostile.strip()        # still usable as the model
+    echoed = " ".join(said)
+    assert "\x1b" not in echoed and "\r" not in echoed and "\n" not in echoed
+    assert "red" in echoed and "model" in echoed              # the readable text stays
+
+
 def test_a_model_the_service_does_not_list_can_be_typed(client, monkeypatch):
     app = ui.Interactive(session_dir(client), client.hub.cwd, pt_output=DummyOutput())
     lists(monkeypatch, "local-a")

@@ -2736,6 +2736,8 @@ class Interactive:
             if typed is None:
                 return False
             model = typed.strip()
+        # the service names the model: neither its escapes nor its line breaks may reach the terminal
+        shown = " ".join(plain_line(model).splitlines())
         try:
             # No api_key_env here: mutate gives the connection a variable of its own and saves the key under it.
             saved = connections.mutate({"operation": "save", "name": name.strip() or "Custom", "default": True,
@@ -2747,14 +2749,14 @@ class Interactive:
                     connections.mutate({"operation": "models", "id": saved["id"], "models": models})
                 except workbench.WorkbenchError as exc:
                     # the connection and key are written already: the message must say so
-                    self.say(f"{exc} {name.strip() or 'Custom'} was saved with {model} and is the default; "
+                    self.say(f"{exc} {name.strip() or 'Custom'} was saved with {shown} and is the default; "
                              "its model list was not.", "err")
                     return False
         except workbench.WorkbenchError as exc:
             self.say(f"{exc} Nothing was saved.", "err")
             return False
         del key                                                  # it is in auth.json now and nowhere else here
-        self.say(f"{name.strip() or 'Custom'} saved: {base} with {model}. New sessions use it.", "ok")
+        self.say(f"{name.strip() or 'Custom'} saved: {base} with {shown}. New sessions use it.", "ok")
         return self.adopt_credentials()
 
     def adopt_credentials(self) -> bool:
@@ -2771,7 +2773,8 @@ class Interactive:
         discard(before if usable else d)
         if usable:
             self.open(d)
-            self.say(f"This session now uses {cfg.get('model')} ({cfg.get('provider')}).", "dim")
+            self.say(f"This session now uses {' '.join(plain_line(str(cfg.get('model'))).splitlines())} "
+                     f"({cfg.get('provider')}).", "dim")
         return usable
 
     def logout(self) -> None:
