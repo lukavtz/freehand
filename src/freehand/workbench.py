@@ -229,8 +229,9 @@ def _request_headers(value: Any) -> None:
         require(name.lower() not in ("content-type", "authorization"),
                 "Content-Type and Authorization are set by Freehand; remove them from request_headers.")
         require(isinstance(header, str) and len(header) <= 2000
-                and all(c == "\t" or " " <= c < "\x7f" or c > "\x7f" for c in header),
-                "Each request_headers value must be a string of at most 2000 characters without control characters.")
+                and all(c == "\t" or " " <= c <= "\xff" for c in header),
+                "Each request_headers value must be a string of at most 2000 characters without control characters, "
+                "and every character must be one latin-1 (ISO-8859-1) can encode.")
 
 
 def validate_advanced(values: dict) -> None:
