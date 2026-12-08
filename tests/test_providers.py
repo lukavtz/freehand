@@ -875,3 +875,26 @@ def test_request_header_values_must_be_encodable_as_latin_1():
     with pytest.raises(workbench.WorkbenchError):
         workbench.validate_advanced({"request_headers": {"X-Title": "Привет"}})
     workbench.validate_advanced({"request_headers": {"X-Title": "café"}})
+
+
+def test_request_headers_never_shadow_the_headers_the_runtime_and_transport_own(monkeypatch):
+    """urllib capitalises header keys, so a configured content-length would stop the real length going out while
+    the body is still written, and a configured x-session-id would replace the runtime's own session header."""
+    sent = {}
+
+    def post(agent, url, headers, body, read_stream):
+        sent.update({k.lower(): v for k, v in headers.items()})
+        return {"output": [], "usage": {}}
+
+    monkeypatch.setattr(providers, "_post", post)
+    agent = SimpleNamespace(cfg={"api_base": "https://openrouter.ai/api/v1", "model": "m", "send_reasoning": "auto",
+                                 "request_headers": {"x-session-id": "mine", "Content-Length": "3",
+                                                     "Host": "elsewhere.example", "Connection": "close",
+                                                     "Transfer-Encoding": "chunked", "X-Trace": "abc"}},
+                            meta={"session_id": "6f1b2c34-0000-4000-8000-000000000001"},
+                            prompt="sys", items=[], tools=[], sending=lambda *a: None)
+    providers.Chat().send(agent, "tok", "chat")
+    assert sent["x-trace"] == "abc"                                          # an ordinary configured header goes out
+    assert sent["content-type"] == "application/json" and sent["authorization"] == "Bearer tok"
+    assert sent["x-session-id"] == "6f1b2c34-0000-4000-8000-000000000001"    # the runtime's own, not "mine"
+    assert not {"content-length", "host", "connection", "transfer-encoding"} & set(sent)
