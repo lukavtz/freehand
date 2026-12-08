@@ -60,7 +60,7 @@ def said(drv, text):
 
 
 def asked(drv, title):
-    wait_until(lambda: drv.app.asking == title, what=f"the question {title!r}")
+    wait_until(lambda: drv.app.asking == title and tui._questions, what=f"the question {title!r}")
 
 
 def back(drv):
