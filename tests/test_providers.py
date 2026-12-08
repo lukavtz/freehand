@@ -844,3 +844,25 @@ def test_a_tool_result_that_is_already_a_string_goes_out_unchanged():
     agent = SimpleNamespace(cfg={"api_base": "https://gateway.example/v1", "model": "m", "send_reasoning": "auto"},
                             prompt="sys", items=items, tools=[])
     assert [m for m in chat.body(agent)["messages"] if m["role"] == "tool"] == items
+
+
+def test_request_headers_are_sent_with_every_chat_completions_request(tmp_path):
+    srv = FakeChat([{"content": "one"}, {"content": "two"}])
+    try:
+        h = chat_session(tmp_path, srv.url, request_headers={"api-version": "2026-01-01", "X-Trace": "abc"})
+        assert load_runtime(h).Agent(h).run() == 0
+    finally:
+        srv.close()
+    assert all(r["api-version"] == "2026-01-01" and r["x-trace"] == "abc" for r in srv.headers)
+
+
+@pytest.mark.parametrize("headers", [
+    {"Content-Type": "text/plain"}, {"Authorization": "Bearer x"}, {"Bad Name": "v"}, {"Bad:Name": "v"},
+    {"X-Newline": "a\r\nX-Injected: b"}, {"X-Nul": "a\x00b"}, {"X": 1}, {"X": "v" * 2001},
+    {"X-Fold": "a\r\n\tb"}, {"X-Fold2": "a\r b"}, {"X-Fold3": "a\n\tb"}, {"X-Ctl": "a\x1bb"},
+    {"X-" * 51: "v"}, {f"X-{i}": "v" for i in range(51)},
+    "not-an-object", ["X", "v"]])
+def test_invalid_request_headers_are_refused_before_a_request_is_made(tmp_path, headers):
+    from freehand import workbench
+    with pytest.raises(workbench.WorkbenchError):
+        workbench.validate_advanced({"request_headers": headers})

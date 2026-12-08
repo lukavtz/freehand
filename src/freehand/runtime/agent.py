@@ -219,6 +219,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "shell_environment_policy": None,
     "send_reasoning": "auto",
     "request_extra": None,
+    "request_headers": None,
     "accounts": None,
     "retry_budget_s": None,
     "request_max_retries": 4,
@@ -259,6 +260,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
                                     "ignore_default_excludes, exclude, include_only, set",
         "send_reasoning": "openai-chat: auto | true | false: send earlier reasoning back where the model expects it",
         "request_extra": "openai-chat: extra request fields for the service, e.g. {\"reasoning\": {\"effort\": \"high\"}}",
+        "request_headers": "openai-chat: extra request headers for the service, e.g. {\"api-version\": \"2026-01-01\"}; "
+                           "Content-Type and Authorization are not accepted",
         "retry_budget_s": "optional cap on accumulated retry waits per model call, excluding request time; "
                           "null = use retry counts and keep waiting for a lost network",
         "request_max_retries": "HTTP request retries (0-100, default 4)",

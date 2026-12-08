@@ -210,9 +210,27 @@ def save_scripts(project: str, items: Any) -> list[dict]:
 
 
 ADVANCED = {"provider", "model", "api_base", "api_key_env", "auth", "reasoning_effort", "gateway",
-            "request_extra", "bash_timeout_s", "retry_budget_s", "shell_environment_policy", "request_max_retries",
+            "request_extra", "request_headers", "bash_timeout_s", "retry_budget_s", "shell_environment_policy",
+            "request_max_retries",
             "stream_max_retries", "unbounded_connection_retries", "stream_idle_timeout_ms", "compaction",
             "context_window", "max_output_tokens", "model_options", "service_tier"}
+
+
+HEADER_NAME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+")       # RFC 9110 token
+
+
+def _request_headers(value: Any) -> None:
+    """Extra headers for Chat Completions requests; the names and values are refused here, before a socket sees them,
+    because http.client sends NUL and obs-fold as they are."""
+    require(isinstance(value, dict) and len(value) <= 50, "request_headers must be an object of at most 50 headers.")
+    for name, header in value.items():
+        require(isinstance(name, str) and len(name) <= 100 and re.fullmatch(HEADER_NAME, name),
+                "Each request_headers name must be a header token of at most 100 characters.")
+        require(name.lower() not in ("content-type", "authorization"),
+                "Content-Type and Authorization are set by Freehand; remove them from request_headers.")
+        require(isinstance(header, str) and len(header) <= 2000
+                and all(c == "\t" or " " <= c < "\x7f" or c > "\x7f" for c in header),
+                "Each request_headers value must be a string of at most 2000 characters without control characters.")
 
 
 def validate_advanced(values: dict) -> None:
@@ -258,6 +276,8 @@ def validate_advanced(values: dict) -> None:
                 require(isinstance(model, str) and 0 < len(model) <= 1000 and isinstance(options, dict)
                         and set(options) <= allowed, "Invalid model options.")
                 validate_advanced(options)
+        elif key == "request_headers":
+            _request_headers(value)
         elif key in ("request_extra", "shell_environment_policy"):
             require(isinstance(value, dict), f"{key} must be a JSON object.")
         elif key in ("bash_timeout_s", "retry_budget_s"):
