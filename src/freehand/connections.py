@@ -102,9 +102,7 @@ def credential(config: dict) -> dict:
     # A Chat Completions address is always a third party: only a variable the config names signs its calls, so with
     # none named there is no credential to report however the provider's own variable is set.
     env = (config.get("gateway") or {}).get("api_key_env") or config.get("api_key_env")
-    if not env and prov.name == providers.CHAT:
-        return {"source": "", "variable": "", "ready": False, "saved": False}
-    env = env or prov.api_key_env
+    env = env or ("" if prov.name == providers.CHAT else prov.api_key_env)
     source = ""
     if mode == "none":
         source = "none"
