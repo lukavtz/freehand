@@ -30,7 +30,7 @@ replaced by defaults and never written over.
 | `reasoning_effort` | `low`, `medium`, `high`, `xhigh`, `max` | `high` | written by `/effort`; `--effort` overrides it |
 | `service_tier` | a tier name or `null` | none | `openai-responses` only: explicit processing tier; unset omits it |
 | `api_base` | a URL | the provider's own | where requests go; the OpenAI ones include `/v1` |
-| `api_key_env` | a variable name | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | which key signs requests (see below) |
+| `api_key_env` | a variable name | the provider's own; none for `openai-chat` | which key signs requests (see below) |
 | `auth` | `auto`, `chatgpt`, `api_key`, `none` | `auto` | `auto` uses the ChatGPT sign-in when there is one, else the key |
 | `request_extra` | an object | none | `openai-chat` only: extra fields for every request |
 | `request_headers` | an object | none | `openai-chat` only: extra headers for every request, at most 50; names must be header tokens, values strings of at most 2000 characters without control characters; `Content-Type` and `Authorization` are refused |
