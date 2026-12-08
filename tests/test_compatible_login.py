@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
+from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 
-from freehand import connections, session, ui
+from freehand import connections, session, tui, ui
 from freehand.runtime import auth
 import test_workbench as wb
+from repl_driver import wait_until
 
 client = wb.client
 esc = object()                                          # Escape: what tui.ask and tui.secret return is None
@@ -29,7 +32,7 @@ def answers(app, replies):
         return None if value is esc else value
 
     app.ask = lambda title, subtitle="", default="": take("ask", title)
-    app.secret = lambda title, subtitle="": take("secret", title)
+    app.secret = lambda title, subtitle="", allow_empty=False: take("secret", title)
     app.select = lambda title, rows, **kwargs: take("select", title)
     return asked
 
@@ -77,6 +80,34 @@ def test_a_local_server_without_a_key_is_saved_as_needing_none(client, monkeypat
                  if i["config"].get("api_base") == "http://localhost:8000/v1")
     assert saved["config"]["auth"] == "none" and saved["config"]["model"] == "qwen-local"
     assert seen == [(None, "http://localhost:8000/v1")]         # no key typed, none sent
+    assert auth.Store().api_keys() == {}
+
+
+def test_enter_on_the_empty_key_question_saves_a_keyless_service_and_escape_does_not(client, monkeypatch):
+    """The real tui.ask over a pipe: Enter on the empty key line must save, Escape must not."""
+    seen = lists(monkeypatch, "qwen-local")
+    for keys, saved in (("\r", True), ("\x1b", False)):
+        app = ui.Interactive(session_dir(client), client.hub.cwd, pt_output=DummyOutput())
+        given = iter(["", "http://localhost:8000/v1", 0])
+        app.ask = lambda title, subtitle="", default="": next(given)
+        app.select = lambda title, rows, **kwargs: next(given)
+        before = session.settings_path().read_bytes()
+        box = []
+        with create_pipe_input() as inp:
+            app.pt_input = inp
+            t = threading.Thread(target=lambda: box.append(app.login_compatible()), daemon=True)
+            t.start()
+            wait_until(lambda: tui._questions, what="the key question")
+            inp.send_text(keys)
+            t.join(10)
+        assert box == [saved]
+        if saved:
+            conn = next(i for i in connections.overview()["items"]
+                        if i["config"].get("api_base") == "http://localhost:8000/v1")
+            assert conn["config"]["auth"] == "none" and conn["config"]["model"] == "qwen-local"
+            assert seen[-1] == (None, "http://localhost:8000/v1")
+        else:
+            assert session.settings_path().read_bytes() == before
     assert auth.Store().api_keys() == {}
 
 

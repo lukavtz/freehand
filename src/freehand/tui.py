@@ -1587,16 +1587,18 @@ def confirm(question: str, *, style: Any, yes: str = "Yes", no: str = "No", inpu
 
 
 def secret(title: str, *, style: Any, subtitle: str = "", input: Any = None, output: Any = None,
-           log: ScreenLog | None = None) -> str | None:
+           log: ScreenLog | None = None, allow_empty: bool = False) -> str | None:
     """A line typed or pasted without being shown, a dot per character: Enter returns it, Esc gives it up (None).
-    It is held in this one buffer only, which has no history and is gone when the question closes."""
-    return ask(title, style=style, subtitle=subtitle, input=input, output=output, log=log, hidden=True)
+    It is held in this one buffer only, which has no history and is gone when the question closes.
+    *allow_empty*: Enter on an empty line returns "" instead of None (an optional key)."""
+    return ask(title, style=style, subtitle=subtitle, input=input, output=output, log=log, hidden=True,
+               allow_empty=allow_empty)
 
 
 def ask(title: str, *, style: Any, subtitle: str = "", default: str = "", input: Any = None, output: Any = None,
-        log: ScreenLog | None = None, hidden: bool = False) -> str | None:
+        log: ScreenLog | None = None, hidden: bool = False, allow_empty: bool = False) -> str | None:
     """A line to type (*hidden*: shown as dots, its spaces dropped, as a key's are): Enter returns it, Esc gives it
-    up (None)."""
+    up (None). *allow_empty*: Enter on an empty line returns "" rather than reading as Escape."""
     buffer = Buffer(multiline=False, document=Document(default, len(default)))
 
     def head() -> Fragments:
@@ -1614,7 +1616,7 @@ def ask(title: str, *, style: Any, subtitle: str = "", default: str = "", input:
     @kb.add("enter")
     def _(event: Any) -> None:
         text = "".join(buffer.text.split()) if hidden else buffer.text.strip()
-        event.app.exit(result=text or None)
+        event.app.exit(result=text if (allow_empty and text == "") else (text or None))
 
     # eager: the line editor's Alt bindings made a lone Esc wait a second for the key after it
     @kb.add("escape", eager=True)

@@ -2028,12 +2028,13 @@ class Interactive:
         finally:
             self.asking = None
 
-    def secret(self, title: str, subtitle: str = "") -> str | None:
-        """Something typed without being shown (an API key). It is returned to the caller and kept nowhere here."""
+    def secret(self, title: str, subtitle: str = "", allow_empty: bool = False) -> str | None:
+        """Something typed without being shown (an API key). It is returned to the caller and kept nowhere here.
+        *allow_empty*: Enter on an empty line gives "" (an optional key), Escape still gives None."""
         self.asking = title
         try:
             return tui.secret(title, style=self.style, subtitle=subtitle, input=self.pt_input, output=self.pt_output,
-                              log=self.log)
+                              log=self.log, allow_empty=allow_empty)
         finally:
             self.asking = None
 
@@ -2707,7 +2708,8 @@ class Interactive:
             return False
         where = short_path(auth.Store().path)
         key = self.secret("API key (optional)", "Leave empty for a local server that needs none. It is not shown and "
-                                                f"is saved in {where}, which only your account can read.")
+                                                f"is saved in {where}, which only your account can read.",
+                          allow_empty=True)
         if key is None:
             return False
         key = key.strip()
