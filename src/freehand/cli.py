@@ -395,7 +395,10 @@ def cmd_models(args: argparse.Namespace) -> int:
     base = str(given_base or (gw or {}).get("api_base") or (mine and settings.get("api_base")) or prov.api_base)
     # a Chat Completions address never gets the provider's own key variable: only one the settings or a flag name
     own = "" if name == providers.CHAT else prov.api_key_env
-    env = str(given_env or (gw or {}).get("api_key_env") or (mine and settings.get("api_key_env")) or own)
+    # An address typed on the command line gets no key at all unless --api-key-env names one: nothing configured for
+    # another address (the provider's own, the settings', a gateway's) may be sent to it.
+    env = str(given_env or "") if given_base else str(
+        given_env or (gw or {}).get("api_key_env") or (mine and settings.get("api_key_env")) or own)
     if not base:
         print('This provider has no address of its own: set "api_base" in config.json or pass --api-base.',
               file=sys.stderr)
@@ -413,7 +416,8 @@ def cmd_models(args: argparse.Namespace) -> int:
         else:
             key = providers.api_key(env)
             if not key and base.rstrip("/") == prov.api_base.rstrip("/"):
-                print(session.credentials_problem({"provider": name}) or f"Set {env}.", file=sys.stderr)
+                print(session.credentials_problem({"provider": name}) or (f"Set {env}." if env else
+                      "No key for this address: pass --api-key-env with the variable that holds it."), file=sys.stderr)
                 return 1
             if name == providers.ANTHROPIC:
                 models = [{"slug": m["slug"], "name": m.get("display_name") or m["slug"]}
