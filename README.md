@@ -200,7 +200,8 @@ run the benchmarks with Freehand.
 `/model` switches the model, and the provider with it, in a running session.
 
 For a Chat Completions address, a key is sent only from the variable the configuration names (`--api-key-env <VAR>`,
-`api_key_env` in `config.json`, or the one a saved connection gets); `OPENAI_API_KEY` is never sent to it.
+`api_key_env` in `config.json`, or the one a saved connection gets). `OPENAI_API_KEY` is never a fallback for such
+an address: it is sent only when the configuration names it itself.
 
 ## Security
 
