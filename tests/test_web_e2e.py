@@ -76,6 +76,8 @@ class CDPPage:
             self.call("Emulation.setEmulatedMedia", {
                 "features": [{"name": "prefers-reduced-motion", "value": "no-preference"}],
             })
+            # the person's OS locale must not change what the page prints: money and dates are asserted in en-US
+            self.call("Emulation.setLocaleOverride", {"locale": "en-US"})
             self.live.add(self)
         except Exception:
             self.close()
