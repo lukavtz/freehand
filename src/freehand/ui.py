@@ -2694,9 +2694,11 @@ class Interactive:
         from freehand import workbench
         name = self.ask("Name", "How it is listed under Settings and /model.", default="Custom")
         if name is None:
+            self.say("Nothing was saved.", "dim")
             return False
         base = self.ask("Address", "The service's API address, usually ending in /v1.")
         if base is None:
+            self.say("Nothing was saved.", "dim")
             return False
         try:
             base = workbench.endpoint(base.strip())
@@ -2711,6 +2713,7 @@ class Interactive:
                                                 f"is saved in {where}, which only your account can read.",
                           allow_empty=True)
         if key is None:
+            self.say("Nothing was saved.", "dim")
             return False
         key = key.strip()
         # Nothing is saved yet, so the service is asked with the key just typed (and with none when there is none):
@@ -2729,11 +2732,13 @@ class Interactive:
             pick = self.select("Which model?", [(m, "") for m in models],
                                typed=("Use “{}”", "a model the service does not list"))
             if pick is None:
+                self.say("Nothing was saved.", "dim")
                 return False
             model = models[pick] if isinstance(pick, int) else str(pick).strip()
         else:
             typed = self.ask("Model ID", "The model to use, as the service names it.")
             if typed is None:
+                self.say("Nothing was saved.", "dim")
                 return False
             model = typed.strip()
         # the service names the model: neither its escapes nor its line breaks may reach the terminal

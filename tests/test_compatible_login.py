@@ -124,6 +124,23 @@ def test_escape_at_any_question_saves_nothing(client, monkeypatch):
     assert len(seen) == 1                                  # the fourth run: Escape at the model question
 
 
+def test_escape_at_each_question_says_nothing_was_saved(client, monkeypatch):
+    before = session.settings_path().read_bytes()
+    runs = ([esc], ["Name", esc], ["Name", "https://x.example/v1", esc],
+            ["Name", "https://x.example/v1", "sk-typed-unseen", esc],
+            ["Name", "https://x.example/v1", "", esc])   # last: the Model ID question after a failed discovery
+    for i, replies in enumerate(runs):
+        lists(monkeypatch, "local-a", fail=LookupError("fixture-private") if i == 4 else None)
+        app = ui.Interactive(session_dir(client), client.hub.cwd, pt_output=DummyOutput())
+        answers(app, replies)
+        said = []
+        app.say = lambda text, style="": said.append(text)
+        assert app.login_compatible() is False
+        assert "Nothing was saved." in said, f"run {i}: {said}"
+    assert session.settings_path().read_bytes() == before
+    assert auth.Store().api_keys() == {}
+
+
 def test_an_address_that_is_not_an_endpoint_is_refused_before_anything_is_saved(client, monkeypatch):
     monkeypatch.setattr(auth, "list_models", lambda *args, **kwargs: pytest.fail("nothing must be discovered"))
     before = session.settings_path().read_bytes()
