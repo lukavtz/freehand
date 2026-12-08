@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import threading
+from types import SimpleNamespace
 
 import pytest
 from prompt_toolkit.input import create_pipe_input
@@ -247,8 +248,7 @@ def test_login_offers_the_dialog_instead_of_the_instructions(client, monkeypatch
     app = ui.Interactive(session_dir(client), client.hub.cwd, pt_output=DummyOutput())
     rows, said = [], []
     # "Another service" (row 3 of the first list), then the last row of "Which service?"
-    app.select = lambda title, rows_, **kwargs: rows.append(rows_) or (len(rows_) - 2 if len(rows) == 1
-                                                                      else len(rows_) - 1)
+    app.select = lambda title, rows_, **kwargs: rows.append(rows_) or (3 if len(rows) == 1 else len(rows_) - 1)
     app.say = lambda text, style="": said.append(text)
     app.login_compatible = lambda: True
     app.adopt_credentials = lambda: True
@@ -256,3 +256,18 @@ def test_login_offers_the_dialog_instead_of_the_instructions(client, monkeypatch
     assert rows[0][3][0].startswith("Another service")       # the row the dialog hangs off
     assert rows[1][-1][0] == "A gateway or a local server"   # its last row opens the dialog, not instructions
     assert said == []                                    # the paragraph about config.json is gone
+
+
+def test_the_first_login_list_offers_the_compatible_dialog_directly():
+    """The dialog is a row of its own in the first list, after Copilot; picking it adopts nothing extra."""
+    seen, called = [], []
+
+    def choose(title, rows, **kwargs):
+        seen.append(rows)
+        return 5
+
+    fake = SimpleNamespace(agent=SimpleNamespace(cfg={"provider": "copilot"}), select=choose,
+                           login_compatible=lambda: called.append(True) or True,
+                           adopt_credentials=lambda: pytest.fail("login_compatible adopts its own credentials"))
+    assert ui.Interactive.login(fake) is True
+    assert seen[0][-1][0] == "Add an OpenAI-compatible service" and called == [True]

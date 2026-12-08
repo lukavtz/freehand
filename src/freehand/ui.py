@@ -2540,7 +2540,9 @@ class Interactive:
                 ("Paste an OpenAI API key", "kept in auth.json, never shown"),
                 ("Paste an Anthropic API key", "for Claude models; kept the same way"),
                 ("Another service: OpenRouter, DeepSeek, Gemini…", "paste its API key; or a gateway or local server"),
-                ("Continue with GitHub Copilot", "your Copilot subscription; requires the optional official SDK")]
+                ("Continue with GitHub Copilot", "your Copilot subscription; requires the optional official SDK"),
+                ("Add an OpenAI-compatible service",
+                 "any endpoint: Ollama, vLLM, LiteLLM, a gateway — address, key, model")]
         pick = self.select("Set up Freehand" if missing else "Sign in", rows, filterable=False,
                            subtitle=("Nothing to sign requests with yet. " if missing else "")
                            + "Pick how the model is reached; /login brings this list back.")
@@ -2559,6 +2561,8 @@ class Interactive:
                 else:
                     self.login_key(other[got], default=True)
                 return self.adopt_credentials()
+            return self.login_compatible()
+        if pick == 5:
             return self.login_compatible()
         if pick == 4:
             import argparse
