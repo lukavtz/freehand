@@ -158,6 +158,45 @@ def test_a_model_the_service_does_not_list_can_be_typed(client, monkeypatch):
     assert saved["config"]["model"] == "hand-written-id" and saved["models"] == ["local-a"]
 
 
+def test_an_unusable_model_list_leaves_no_connection_and_no_key(client, monkeypatch):
+    """clean_models refuses these lists: the refusal must come before anything is written."""
+    before = session.settings_path().read_bytes()
+    for slugs in (["ok-model", "m" * 1001], [f"m{i}" for i in range(1001)]):
+        app = ui.Interactive(session_dir(client), client.hub.cwd, pt_output=DummyOutput())
+        lists(monkeypatch, *slugs)
+        said = []
+        app.say = lambda text, style="": said.append(text)
+        answers(app, ["Doomed", "https://doomed.example/v1", "sk-typed-unseen", 0])
+        assert app.login_compatible() is False
+        assert any("Nothing was saved." in text for text in said)
+        assert session.settings_path().read_bytes() == before
+        assert auth.Store().api_keys() == {}
+        assert all(i["name"] != "Doomed" for i in connections.overview()["items"])
+
+
+def test_a_failed_model_list_save_does_not_claim_nothing_was_saved(client, monkeypatch):
+    from freehand import workbench
+    app = ui.Interactive(session_dir(client), client.hub.cwd, pt_output=DummyOutput())
+    lists(monkeypatch, "local-a")
+    real = connections.mutate
+
+    def failing(request):
+        if request.get("operation") == "models":
+            raise workbench.WorkbenchError("Could not save the model list.", 500)
+        return real(request)
+
+    monkeypatch.setattr(connections, "mutate", failing)
+    said = []
+    app.say = lambda text, style="": said.append(text)
+    app.adopt_credentials = lambda: False
+    answers(app, ["Half", "https://half.example/v1", "sk-typed-unseen", 0])
+    assert app.login_compatible() is False
+    saved = next(i for i in connections.overview()["items"] if i["name"] == "Half")
+    assert saved["config"]["model"] == "local-a" and connections.overview()["active"] == saved["id"]
+    assert any("saved" in text for text in said)
+    assert not any("Nothing was saved." in text for text in said)
+
+
 def test_login_offers_the_dialog_instead_of_the_instructions(client, monkeypatch):
     app = ui.Interactive(session_dir(client), client.hub.cwd, pt_output=DummyOutput())
     rows, said = [], []

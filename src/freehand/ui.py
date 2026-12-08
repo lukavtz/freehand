@@ -2721,6 +2721,11 @@ class Interactive:
             self.say(connections.discovery_error(exc)[1], "warn")
             models = []
         if models:
+            try:
+                models = connections.clean_models(models)   # before anything is written: no half-saved connection
+            except workbench.WorkbenchError as exc:
+                self.say(f"{exc} Nothing was saved.", "err")
+                return False
             pick = self.select("Which model?", [(m, "") for m in models],
                                typed=("Use “{}”", "a model the service does not list"))
             if pick is None:
@@ -2738,7 +2743,13 @@ class Interactive:
                                         "config": {"provider": providers.CHAT, "api_base": base,
                                                    "auth": "api_key" if key else "none", "model": model}})
             if models:
-                connections.mutate({"operation": "models", "id": saved["id"], "models": models})
+                try:
+                    connections.mutate({"operation": "models", "id": saved["id"], "models": models})
+                except workbench.WorkbenchError as exc:
+                    # the connection and key are written already: the message must say so
+                    self.say(f"{exc} {name.strip() or 'Custom'} was saved with {model} and is the default; "
+                             "its model list was not.", "err")
+                    return False
         except workbench.WorkbenchError as exc:
             self.say(f"{exc} Nothing was saved.", "err")
             return False
