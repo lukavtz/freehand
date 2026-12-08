@@ -33,6 +33,7 @@ replaced by defaults and never written over.
 | `api_key_env` | a variable name | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | which key signs requests (see below) |
 | `auth` | `auto`, `chatgpt`, `api_key`, `none` | `auto` | `auto` uses the ChatGPT sign-in when there is one, else the key |
 | `request_extra` | an object | none | `openai-chat` only: extra fields for every request |
+| `request_headers` | an object | none | `openai-chat` only: extra headers for every request, at most 50; names must be header tokens, values strings of at most 2000 characters without control characters; `Content-Type` and `Authorization` are refused |
 | `mid_turn_steering` | `auto`, `true`, `false` | `auto` | send a message typed while the model works into its running response (Responses WebSocket mode); `auto`: the GPT-6 family at `api.openai.com`, in interactive sessions (see [usage](usage.md#steering-a-running-response)) |
 | `bash_timeout_s` | seconds | `120` | how long a command runs when the model does not say |
 | `request_max_retries` | 0–100 | `4` | retries for HTTP 5xx and failed request connections |
@@ -43,7 +44,7 @@ replaced by defaults and never written over.
 | `gateway` | an object | none | one service for several model families: see [gateway.md](gateway.md) |
 | `mcp_servers` | `{"<name>": {...}}` | none | MCP servers, written by `freehand mcp add`: see [MCP servers](usage.md#mcp-servers) |
 
-`model`, `api_base`, `api_key_env`, `auth`, `request_extra` and `service_tier` belong to the `provider` in the same
+`model`, `api_base`, `api_key_env`, `auth`, `request_extra`, `request_headers` and `service_tier` belong to the `provider` in the same
 file; a session started with another `--provider` does not take them.
 
 ### Models settings (web and desktop)

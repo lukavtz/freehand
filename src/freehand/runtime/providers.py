@@ -957,6 +957,10 @@ class Chat:
             headers["Authorization"] = f"Bearer {token}"
         if "openrouter.ai" in (urllib.parse.urlparse(str(agent.cfg["api_base"])).hostname or "").lower():
             headers["x-session-id"] = str(uuid.UUID(agent.meta["session_id"]))
+        # Configured headers go on last, but never over the two the runtime owns: urllib capitalises header keys,
+        # so a configured "content-type" would shadow the real one.
+        headers.update({str(k): str(v) for k, v in (agent.cfg.get("request_headers") or {}).items()
+                        if str(k).lower() not in ("content-type", "authorization")})
         url = str(agent.cfg["api_base"]).rstrip("/") + "/chat/completions"
         body = self.body(agent)
         agent.sending(body, "messages")
