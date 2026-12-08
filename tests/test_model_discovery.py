@@ -181,3 +181,27 @@ def test_cli_times_out_without_retrying_a_silent_service(client, model_service, 
     assert 4 <= time.monotonic() - start < 10
     assert result.returncode == 1 and not result.stdout
     assert result.stderr.strip() == "Connection check timed out. Try again later."
+
+
+def test_models_command_lists_an_address_that_is_not_configured_yet(client, monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(auth, "list_models", lambda token, base, timeout=5: seen.append((token, base)) or
+                        [{"slug": "remote-a", "name": "remote-a"}])
+    before = session.settings_path().read_bytes()
+    rc = cli.cmd_models(argparse.Namespace(provider="openai-chat", api_base="https://remote.example/v1",
+                                           api_key_env=None, sync=False))
+    assert rc == 0 and seen == [(None, "https://remote.example/v1")]
+    assert capsys.readouterr().out == "remote-a\n"
+    assert session.settings_path().read_bytes() == before
+
+
+def test_models_command_sends_only_the_key_variable_it_is_given(client, monkeypatch, capsys):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-must-not-leave")
+    monkeypatch.setenv("REMOTE_KEY", "sk-remote")
+    seen = []
+    monkeypatch.setattr(auth, "list_models", lambda token, base, timeout=5: seen.append(token) or [])
+    assert cli.cmd_models(argparse.Namespace(provider="openai-chat", api_base="https://remote.example/v1",
+                                             api_key_env=None, sync=False)) == 0
+    assert cli.cmd_models(argparse.Namespace(provider="openai-chat", api_base="https://remote.example/v1",
+                                             api_key_env="REMOTE_KEY", sync=False)) == 0
+    assert seen == [None, "sk-remote"]

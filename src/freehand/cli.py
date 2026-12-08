@@ -390,12 +390,15 @@ def cmd_models(args: argparse.Namespace) -> int:
         return 0
     prov = providers.get(name)
     mine = (settings.get("provider") or providers.RESPONSES) == name     # api_base and the key variable are its own
-    base = str((gw or {}).get("api_base") or (mine and settings.get("api_base")) or prov.api_base)
-    # a Chat Completions address never gets the provider's own key variable: only one the settings name
+    # a flag wins over the gateway and the settings, and nothing here is saved: this command only
+    given_base, given_env = getattr(args, "api_base", None), getattr(args, "api_key_env", None)
+    base = str(given_base or (gw or {}).get("api_base") or (mine and settings.get("api_base")) or prov.api_base)
+    # a Chat Completions address never gets the provider's own key variable: only one the settings or a flag name
     own = "" if name == providers.CHAT else prov.api_key_env
-    env = str((gw or {}).get("api_key_env") or (mine and settings.get("api_key_env")) or own)
+    env = str(given_env or (gw or {}).get("api_key_env") or (mine and settings.get("api_key_env")) or own)
     if not base:
-        print('This provider has no address of its own: set "api_base" in config.json.', file=sys.stderr)
+        print('This provider has no address of its own: set "api_base" in config.json or pass --api-base.',
+              file=sys.stderr)
         return 1
     try:
         if name == providers.RESPONSES and not gw and auth.Store().has_login():
@@ -1245,6 +1248,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--sync", action="store_true",
                    help="refresh models.json context windows and pricing from the model catalog (models.dev)")
     p.add_argument("--catalog-url", help="override the catalog JSON URL for --sync")
+    p.add_argument("--api-base", metavar="URL",
+                   help="list this address instead of the saved one, for this command only (nothing is written)")
+    p.add_argument("--api-key-env", metavar="NAME",
+                   help="send the key of this environment variable, and only this one, for this command only")
     p.set_defaults(func=cmd_models)
     p = sub.add_parser("sessions", help="list, export or delete sessions")
     p.add_argument("action", nargs="?", choices=["list", "export", "rm"], default="list")
