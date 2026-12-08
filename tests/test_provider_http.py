@@ -129,3 +129,58 @@ def test_mistral_hosted_deepseek_passes_strict_schema_and_tool_round_trip(tmp_pa
     tool = next(m for m in messages if m["role"] == "tool")
     call = next(m for m in messages if m.get("tool_calls"))["tool_calls"][0]
     assert tool["tool_call_id"] == call["id"] and "freehand-check" in tool["content"]
+
+
+def _redirect_to(location):
+    def respond(handler, index, body):
+        send_json(handler, 302, {}, headers={"Location": location})
+    return respond
+
+
+@pytest.mark.parametrize("provider", ["openai-chat", "openai-responses"])
+@pytest.mark.parametrize("target", ["other-host", "plain-http"])
+def test_keyed_request_does_not_send_the_key_to_a_redirect(tmp_path, monkeypatch, provider, target):
+    got = []
+    dest = _Server(lambda handler, index, body: send_json(handler, 200, {"ok": True}))
+
+    def record_get(handler):
+        got.append(handler.headers.get("Authorization"))
+        send_json(handler, 200, {"ok": True})
+
+    monkeypatch.setattr(dest.httpd.RequestHandlerClass, "do_GET", record_get, raising=False)
+    path = "/v1/" + ("chat/completions" if provider == "openai-chat" else "responses")
+    port = dest.httpd.server_address[1]
+    location = f"http://localhost:{port}{path}" if target == "other-host" else f"http://127.0.0.1:{port}{path}"
+    src = _Server(_redirect_to(location))
+    monkeypatch.setenv("FREEHAND_TEST_KEY", "sk-test-not-a-real-key")
+    try:
+        h = make_session(tmp_path, src.url + "/v1", provider=provider, auth="api_key",
+                         api_key_env="FREEHAND_TEST_KEY", stream=False)
+        assert runtime.Agent(h).run() == 1
+    finally:
+        src.close()
+        dest.close()
+    assert dest.requests == [] and got == []               # neither the key nor the transcript reached the target
+    assert src.paths == [path]                             # the turn failed at once instead of retrying or hanging
+    assert src.headers[0]["authorization"] == "Bearer sk-test-not-a-real-key"
+    summary = meta(h)["finish_summary"]
+    assert "redirect" in summary and "api_base" in summary
+
+
+def test_keyless_request_still_follows_a_redirect(tmp_path, monkeypatch):
+    seen = []
+    dest = _Server(lambda handler, index, body: send_json(handler, 200, {"ok": True}))
+
+    def get_ok(handler):
+        seen.append(handler.path)
+        send_json(handler, 200, {"ok": True})
+
+    monkeypatch.setattr(dest.httpd.RequestHandlerClass, "do_GET", get_ok, raising=False)
+    src = _Server(_redirect_to(dest.url + "/local"))
+    try:
+        agent = runtime.Agent(tmp_path / "session")
+        assert providers._post(agent, src.url, {}, {"model": "fake"}, None) == {"ok": True}
+    finally:
+        src.close()
+        dest.close()
+    assert seen == ["/local"]                              # a keyless local server may legitimately redirect
