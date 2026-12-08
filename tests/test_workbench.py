@@ -157,6 +157,16 @@ def test_mcp_quotes_advanced_settings_and_skill_management(client):
     assert not get(client, "skills")[1]["items"]
 
 
+def test_request_header_values_are_not_returned_by_the_advanced_read(client):
+    """A header value may be a credential, so the read returns the names and never the values."""
+    headers = {"X-Api-Version": "2026-01-01", "X-Title": "secret-value"}
+    assert post(client, "advanced", values={"request_headers": headers})[0] == 200
+    assert session.read_settings()["request_headers"] == headers
+    values = get(client, "advanced")[1]["values"]
+    assert sorted(values["request_headers"]) == ["X-Api-Version", "X-Title"]
+    assert "secret-value" not in json.dumps(get(client, "advanced")[1])
+
+
 def test_git_operations_and_isolated_worktree(client):
     sid = create(client)
     cwd = client.hub.cwd

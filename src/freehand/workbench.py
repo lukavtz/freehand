@@ -419,8 +419,12 @@ class Workbench:
             return {"model": model, "metadata": session.model_metadata(model)}
         if action == "advanced":
             settings = session.read_settings()
-            # Arbitrary request bodies may contain credentials. Only the routing/knob allowlist is returned.
-            return {"values": {k: v for k, v in settings.items() if k in ADVANCED},
+            # Arbitrary request bodies may contain credentials. Only the routing/knob allowlist is returned, and a
+            # request_headers value may be a credential too, so only its names come back.
+            values = {k: v for k, v in settings.items() if k in ADVANCED}
+            if isinstance(values.get("request_headers"), dict):
+                values["request_headers"] = list(values["request_headers"])
+            return {"values": values,
                     "defaults": {"models": session.DEFAULT_MODELS,
                                  "reasoning_effort": session.DEFAULT_CONFIG["reasoning_effort"]},
                     "providers": ["openai-responses", "openai-chat", "anthropic", "copilot"]}
