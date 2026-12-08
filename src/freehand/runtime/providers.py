@@ -785,6 +785,12 @@ def _chat_mark_anthropic_cache(messages: list[dict[str, Any]]) -> list[dict[str,
     return out
 
 
+# Header names a configured request_headers entry may never set: the runtime's own (Content-Type, Authorization,
+# x-session-id) and the ones the transport owns (length, host, framing, connection).
+_OWNED_HEADERS = frozenset({"content-type", "authorization", "content-length", "host", "x-session-id",
+                            "connection", "transfer-encoding"})
+
+
 class Chat:
     """OpenAI-compatible Chat Completions (OpenRouter, Gemini, DeepSeek, Kimi, Qwen, vLLM, Ollama, ...). The transcript
     is the `messages` list without the system message, which comes from prompt.md."""
@@ -957,10 +963,10 @@ class Chat:
             headers["Authorization"] = f"Bearer {token}"
         if "openrouter.ai" in (urllib.parse.urlparse(str(agent.cfg["api_base"])).hostname or "").lower():
             headers["x-session-id"] = str(uuid.UUID(agent.meta["session_id"]))
-        # Configured headers go on last, but never over the two the runtime owns: urllib capitalises header keys,
-        # so a configured "content-type" would shadow the real one.
+        # Configured headers go on last, but never over the ones the runtime or the transport owns: urllib capitalises
+        # header keys, so a configured "content-length" would shadow the real one while the body is still written.
         headers.update({str(k): str(v) for k, v in (agent.cfg.get("request_headers") or {}).items()
-                        if str(k).lower() not in ("content-type", "authorization")})
+                        if str(k).lower() not in _OWNED_HEADERS})
         url = str(agent.cfg["api_base"]).rstrip("/") + "/chat/completions"
         body = self.body(agent)
         agent.sending(body, "messages")
