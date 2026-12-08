@@ -513,8 +513,9 @@ def test_login_lists_the_ways_and_esc_leaves_everything_as_it_was(tmp_path, isol
     drv.send("\x1b[B\x1b[B\x1b[B\r")                              # another service: a gateway or a local server
     drv.asked("Which service?")
     drv.send("gateway\r")
+    drv.asked("Name")                                            # a dialog now, not "edit config.json"
+    drv.send("\x1b")
     drv.back()
-    said(drv, "docs/gateway.md")
     drv.send("/login\r")
     drv.asked("Set up Freehand")
     drv.send("\x1b[B\r")                                          # an OpenAI key, then no key after all
