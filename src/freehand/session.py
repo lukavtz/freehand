@@ -234,6 +234,7 @@ def _atomic_write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
     tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)      # a settings value may be a credential: owner-only before it becomes the real file
     os.replace(tmp, path)
 
 

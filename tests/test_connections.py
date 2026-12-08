@@ -331,3 +331,13 @@ def test_a_chat_connection_without_a_named_variable_reports_no_credential(client
     assert connections.credential({**config, "auth": "none"})["ready"] is True   # needs no key at all
     assert post(client, id="current", name="Current", config=config)[0] == 200
     assert client.request("/api/state")[1]["ready"] is False
+
+
+def test_the_settings_file_is_readable_by_its_owner_only():
+    """A request_headers value may be a credential, so config.json is kept as private as auth.json."""
+    session.write_settings({"provider": "openai-chat", "api_base": "https://x.example/v1", "model": "m",
+                            "request_headers": {"X-Title": "café"}})
+    assert session.settings_path().stat().st_mode & 0o777 == 0o600
+    session.write_settings({"model": "m2"})                 # replacing an existing file keeps the mode
+    assert session.settings_path().stat().st_mode & 0o777 == 0o600
+    assert session.read_settings()["model"] == "m2"
