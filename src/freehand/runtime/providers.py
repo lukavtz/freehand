@@ -540,6 +540,16 @@ class _SocketTracker:
             setter(None)
 
 
+class _KeyedNoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would copy the Authorization header (the key) to the new host or scheme; a keyed 3xx is an error.
+    Keyless requests still redirect: a local server may legitimately answer with a Location."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if req.has_header("Authorization"):
+            return None                 # urllib then raises HTTPError for the 3xx itself
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _abortable_opener(tracker: _SocketTracker) -> urllib.request.OpenerDirector:
     def wrap_create(orig: Any) -> Any:
         def create(*args: Any, **kwargs: Any) -> Any:
@@ -567,7 +577,7 @@ def _abortable_opener(tracker: _SocketTracker) -> urllib.request.OpenerDirector:
             # check_hostname argument (the context carries it), and passing either fails every HTTPS call there.
             return self.do_open(_HTTPSConn, req, context=self._context)
 
-    return urllib.request.build_opener(_HTTPHandler(), _HTTPSHandler())
+    return urllib.request.build_opener(_HTTPHandler(), _HTTPSHandler(), _KeyedNoRedirect())
 
 
 class _TrackedNetStream:
@@ -633,7 +643,12 @@ def _post(agent: Any, url: str, headers: dict[str, str], body: dict[str, Any], r
                 finally:
                     agent._resp = None
     except urllib.error.HTTPError as exc:
-        raise HTTPStatusError(exc.code, exc.read().decode("utf-8", "replace"), _retry_after(exc.headers)) from None
+        body = exc.read().decode("utf-8", "replace")
+        if exc.code in (301, 302, 303, 307, 308) and req.has_header("Authorization"):
+            body = json.dumps({"error": {"message": "the API answered with a redirect instead of a reply; a keyed "
+                                                    "request never follows one. Point api_base at the address "
+                                                    "that answers the request itself."}})
+        raise HTTPStatusError(exc.code, body, _retry_after(exc.headers)) from None
 
 
 # ----------------------------------------------------------------------------------------------------------------- #
