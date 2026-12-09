@@ -5,12 +5,15 @@ import base64
 import hashlib
 import json
 import stat
+import threading
+import urllib.error
 import urllib.parse
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from fakes import FakeAuth, signed_in_store
+from fakes import SERVER_POLL_INTERVAL, FakeAuth, send_json, signed_in_store
 from freehand.runtime import auth
 
 
@@ -166,3 +169,78 @@ def test_a_chatgpt_sign_in_is_never_sent_to_another_address_or_over_a_named_key(
     assert not agent_mod.plan_signs({**resp, "auth": "api_key"})
     assert agent_mod.plan_signs({**resp, "auth": "chatgpt", "api_base": "http://127.0.0.1:1/v1"})   # asked for
     assert not agent_mod.plan_signs({"provider": "anthropic", "auth": "auto"})
+
+
+class ModelsServer:
+    """A /v1/models endpoint shaped like fakes.FakeAuth: records every Authorization header it receives;
+    answers 302 to *location* when one is given, else a 200 API-key model list."""
+
+    def __init__(self, location=None):
+        self.location = location
+        self.auths: list = []
+        srv = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                srv.auths.append(self.headers.get("Authorization"))
+                if srv.location:
+                    self.send_response(302)
+                    self.send_header("Location", srv.location)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                else:
+                    send_json(self, 200, {"data": [{"id": "m1"}]})
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": SERVER_POLL_INTERVAL},
+                         daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def test_get_json_does_not_send_the_key_to_a_redirect_to_another_host():
+    dest = ModelsServer()
+    src = ModelsServer(location=f"http://localhost:{dest.httpd.server_address[1]}/v1/models")
+    try:
+        with pytest.raises(urllib.error.HTTPError) as ei:
+            auth.get_json(src.url + "/v1/models", "sk-test")
+        assert ei.value.code == 302
+        assert src.auths == ["Bearer sk-test"]
+        assert dest.auths == []                                  # the key never reached the other host
+    finally:
+        src.close()
+        dest.close()
+
+
+def test_get_json_does_not_send_the_key_to_a_redirect_to_plain_http():
+    dest = ModelsServer()
+    src = ModelsServer(location=dest.url + "/v1/models")         # an http:// Location
+    try:
+        with pytest.raises(urllib.error.HTTPError) as ei:
+            auth.get_json(src.url + "/v1/models", "sk-test")
+        assert ei.value.code == 302
+        assert dest.auths == []
+    finally:
+        src.close()
+        dest.close()
+
+
+def test_get_json_keeps_direct_reads_and_tokenless_redirects_unchanged():
+    srv = ModelsServer()
+    dest = ModelsServer()
+    src = ModelsServer(location=dest.url + "/v1/models")
+    try:
+        assert auth.get_json(srv.url + "/v1/models", "sk-test") == {"data": [{"id": "m1"}]}
+        assert srv.auths == ["Bearer sk-test"]                   # same-host direct read still carries the key
+        assert auth.get_json(src.url + "/v1/models") == {"data": [{"id": "m1"}]}
+        assert dest.auths == [None]                              # tokenless OAuth discovery still redirects
+    finally:
+        srv.close()
+        src.close()
+        dest.close()

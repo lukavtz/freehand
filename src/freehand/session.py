@@ -44,12 +44,13 @@ DISPLAY_NOTE = ("\n## Displaying images\n\n"
 INTERACTIVE_NOTE = ("\nThis is an interactive session with a person. A reply without a tool call ends your turn and is "
                     "shown to them; their next message continues the session.\n")
 USER_SETTINGS = ("model", "reasoning_effort", "api_base", "auth", "api_key_env", "bash_timeout_s", "request_extra",
+                 "request_headers",
                  "shell_environment_policy", "retry_budget_s", "request_max_retries", "stream_max_retries",
                  "unbounded_connection_retries", "stream_idle_timeout_ms", "compaction", "progress_updates",
                  "next_question",
                  "context_window", "max_output_tokens", "model_options", "service_tier")
 RETRY_BUDGET_S = None
-PROVIDER_SETTINGS = ("model", "api_base", "auth", "api_key_env", "request_extra", "context_window",
+PROVIDER_SETTINGS = ("model", "api_base", "auth", "api_key_env", "request_extra", "request_headers", "context_window",
                      "max_output_tokens", "model_options", "service_tier")
 PROJECT_FILES = ("AGENTS.md", "CLAUDE.md")     # per directory, the first that exists
 # Context windows reported by GET /v1/models on the ChatGPT plan, 2026-10-11; the cache in models.json is preferred.
@@ -210,7 +211,10 @@ def gateway_route(model: str, gw: dict[str, Any]) -> dict[str, Any]:
         return {"provider": providers.ANTHROPIC, **route,
                 "api_base": gw.get("anthropic_api_base") or (base[:-3] if base.endswith("/v1") else base)}
     if "gemini-" in model:
-        return {"provider": providers.CHAT, "api_base": base, **route}
+        # A gateway is the person's own configured address, so this route may use the provider's default variable as
+        # the Responses and Anthropic routes do; key_env() drops the fallback only for a third-party address.
+        return {"provider": providers.CHAT, "api_base": base, **route,
+                "api_key_env": gw.get("api_key_env") or providers.Chat.api_key_env}
     return {"provider": providers.RESPONSES, "api_base": base, **route}
 
 
@@ -233,6 +237,7 @@ def _atomic_write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
     tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)      # a settings value may be a credential: owner-only before it becomes the real file
     os.replace(tmp, path)
 
 
@@ -545,7 +550,10 @@ def new_config(cwd: Path, *, interactive: bool, overrides: dict[str, Any] | None
     config: dict[str, Any] = {"provider": name, "model": DEFAULT_MODELS.get(name),
                               "reasoning_effort": DEFAULT_CONFIG["reasoning_effort"], "workdir": str(cwd),
                               "auth": "auto",
-                              "api_key_env": prov.api_key_env, "retry_budget_s": RETRY_BUDGET_S}
+                              # a Chat Completions address is always a third party: it gets a key only from a
+                              # variable the settings or the overrides name
+                              "api_key_env": None if name == providers.CHAT else prov.api_key_env,
+                              "retry_budget_s": RETRY_BUDGET_S}
     if prov.api_base:
         config["api_base"] = prov.api_base
     same = bool(route) or (settings.get("provider") or providers.RESPONSES) == name

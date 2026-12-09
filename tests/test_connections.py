@@ -279,3 +279,65 @@ def test_gateway_model_options_apply_even_when_route_uses_another_protocol(clien
     cfg = session.new_config(client.hub.cwd, interactive=True)
     assert cfg["provider"] == "anthropic" and cfg["context_window"] == 48000
     assert cfg["max_output_tokens"] == 500
+
+
+def test_listing_a_chat_completions_connection_sends_no_key_of_the_providers_own(client, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-must-not-leave")
+    seen = []
+    monkeypatch.setattr(ui, "list_models", lambda cfg: seen.append(cfg.copy()) or ["remote-a"])
+    session.write_settings({"provider": "openai-chat", "api_base": "https://third-party.example/v1",
+                            "auth": "api_key", "model": "m"})
+    assert wb.post(client, "connection-models", id="current")[0] == 200
+    assert seen[0]["api_key_env"] != "OPENAI_API_KEY"
+    assert "sk-openai-must-not-leave" not in json.dumps(seen[0])
+
+
+def test_listing_a_chat_completions_connection_sends_the_variable_its_profile_names(client, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-must-not-leave")
+    seen = []
+    monkeypatch.setattr(ui, "list_models", lambda cfg: seen.append(cfg.copy()) or ["remote-a"])
+    cid = add(client, "Third party", {"provider": "openai-chat", "api_base": "https://third-party.example/v1",
+                                      "auth": "api_key", "model": "m"})
+    env = f"FREEHAND_CONNECTION_{cid.upper()}_API_KEY"
+    assert session.read_settings()["connections"][cid]["config"]["api_key_env"] == env
+    assert wb.post(client, "connection-models", id=cid)[0] == 200
+    assert seen[0]["api_key_env"] == env
+    assert "sk-openai-must-not-leave" not in json.dumps(seen[0])
+
+
+def test_listing_an_openai_responses_connection_still_sends_the_providers_own_variable(client, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-may-leave")
+    seen = []
+    monkeypatch.setattr(ui, "list_models", lambda cfg: seen.append(cfg.copy()) or ["remote-a"])
+    session.write_settings({"provider": "openai-responses", "auth": "api_key", "model": "m"})
+    assert wb.post(client, "connection-models", id="current")[0] == 200
+    assert seen[0]["api_key_env"] == "OPENAI_API_KEY"
+
+
+def test_a_key_typed_for_a_chat_connection_without_a_named_variable_is_sent_by_new_sessions(client):
+    session.write_settings({"provider": "openai-chat", "api_base": "https://x.example/v1", "model": "m"})
+    assert post(client, id="current", name="Current", config={"provider": "openai-chat",
+              "api_base": "https://x.example/v1", "model": "m"}, key="fake-typed")[0] == 200
+    env = session.read_settings()["connections"]["current"]["config"]["api_key_env"]
+    assert env == "FREEHAND_CONNECTION_CURRENT_API_KEY"
+    assert auth.Store().api_keys() == {env: "fake-typed"}
+    assert session.new_config(client.hub.cwd, interactive=True)["api_key_env"] == env
+
+
+def test_a_chat_connection_without_a_named_variable_reports_no_credential(client, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-must-not-leave")
+    config = {"provider": "openai-chat", "api_base": "https://x.example/v1", "model": "m", "auth": "api_key"}
+    assert connections.credential(config) == {"source": "", "variable": "", "ready": False, "saved": False}
+    assert connections.credential({**config, "auth": "none"})["ready"] is True   # needs no key at all
+    assert post(client, id="current", name="Current", config=config)[0] == 200
+    assert client.request("/api/state")[1]["ready"] is False
+
+
+def test_the_settings_file_is_readable_by_its_owner_only():
+    """A request_headers value may be a credential, so config.json is kept as private as auth.json."""
+    session.write_settings({"provider": "openai-chat", "api_base": "https://x.example/v1", "model": "m",
+                            "request_headers": {"X-Title": "café"}})
+    assert session.settings_path().stat().st_mode & 0o777 == 0o600
+    session.write_settings({"model": "m2"})                 # replacing an existing file keeps the mode
+    assert session.settings_path().stat().st_mode & 0o777 == 0o600
+    assert session.read_settings()["model"] == "m2"

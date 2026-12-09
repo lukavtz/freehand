@@ -7,11 +7,24 @@ All notable changes to Freehand are recorded here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- A session on an Anthropic-compatible endpoint (DeepSeek and others) no longer fails with HTTP 400 on every
+  request after the model runs several commands in one step. The results of parallel tool calls now go out in
+  one message, and a session already stuck this way continues once you upgrade (#298).
+- A second Freehand process on a session another process is running leaves the session files untouched instead of
+  writing an empty transcript; a failed start no longer saves state it never loaded (#287).
 - Undo and rewind no longer overwrite changes you made after the agent's turn. They take back only the lines the
   agent changed and keep yours, also when you edited a file between two of the turns being rewound (#197). Where you
   changed the same lines, nothing is restored until you choose **Revert anyway**, and **Put them back** (the next
   `/undo` in the terminal) restores your version afterwards. The terminal now records each turn's end as the browser
   does, so it gets the same protection.
+- The Linux desktop app (AppImage) finds the system CA file on distributions that keep it outside `/usr/lib/ssl`,
+  such as Arch-based Omarchy, so ChatGPT sign-in no longer fails with `CERTIFICATE_VERIFY_FAILED`. Certificate
+  checks stay on, and `SSL_CERT_FILE` or `SSL_CERT_DIR` still take precedence (#277).
+- `freehand login copilot`, `/login` and the browser's GitHub Copilot sign-in could never finish: GitHub accepted the
+  device code and Freehand then reported a keychain problem. Freehand runs the Copilot runtime with its system
+  keychain turned off, so sign-in now asks first whether the GitHub sign-in may be kept in a file under
+  `$FREEHAND_HOME/copilot-sdk` (`--allow-plaintext` answers in advance), and the documentation no longer says the
+  keychain is used. A device code that expires before it is authorized is now reported as such (#344).
 
 ## [0.1.3] - 2026-12-06
 

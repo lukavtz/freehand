@@ -86,7 +86,6 @@ NEEDS_ARG = {"/rename"}
 SCROLLBACK_LINES = 5000                   # of the conversation, written to the terminal on leaving the full screen
 # the words other coding agents use for these, so that habit does not end in "no command"; not in the menu
 ALIASES = {"/exit": "/quit", "/clear": "/new", "/branch": "/fork"}
-GATEWAY_DOC = "https://github.com/microsoft/FreeHand/blob/main/docs/gateway.md"
 # the thread: a turn hangs off one vertical line; each step is a branch, the turn's receipt closes it
 DOT, PIPE, BRANCH, CLOSE = "●", " │", " ├─ ", " ╰─ "
 ELBOW = INDENT = " │    "                              # tool output and diffs, under the thread
@@ -2029,12 +2028,13 @@ class Interactive:
         finally:
             self.asking = None
 
-    def secret(self, title: str, subtitle: str = "") -> str | None:
-        """Something typed without being shown (an API key). It is returned to the caller and kept nowhere here."""
+    def secret(self, title: str, subtitle: str = "", allow_empty: bool = False) -> str | None:
+        """Something typed without being shown (an API key). It is returned to the caller and kept nowhere here.
+        *allow_empty*: Enter on an empty line gives "" (an optional key), Escape still gives None."""
         self.asking = title
         try:
             return tui.secret(title, style=self.style, subtitle=subtitle, input=self.pt_input, output=self.pt_output,
-                              log=self.log)
+                              log=self.log, allow_empty=allow_empty)
         finally:
             self.asking = None
 
@@ -2540,7 +2540,9 @@ class Interactive:
                 ("Paste an OpenAI API key", "kept in auth.json, never shown"),
                 ("Paste an Anthropic API key", "for Claude models; kept the same way"),
                 ("Another service: OpenRouter, DeepSeek, Gemini…", "paste its API key; or a gateway or local server"),
-                ("Continue with GitHub Copilot", "your Copilot subscription; requires the optional official SDK")]
+                ("Continue with GitHub Copilot", "your Copilot subscription; requires the optional official SDK"),
+                ("Add an OpenAI-compatible service",
+                 "any endpoint: Ollama, vLLM, LiteLLM, a gateway — address, key, model")]
         pick = self.select("Set up Freehand" if missing else "Sign in", rows, filterable=False,
                            subtitle=("Nothing to sign requests with yet. " if missing else "")
                            + "Pick how the model is reached; /login brings this list back.")
@@ -2548,7 +2550,7 @@ class Interactive:
             other = [k for k in (*cli.KEY_SERVICES, *cli.GOOGLE_SERVICES) if k not in ("openai", "anthropic")]
             rows = [((cli.KEY_SERVICES.get(k) or cli.GOOGLE_SERVICES[k])[0],
                      str(session.SERVICES.get(k, {}).get("model") or "")) for k in other]
-            rows.append(("A gateway or a local server", "LiteLLM, Ollama, vLLM: how to set one up"))
+            rows.append(("A gateway or a local server", "LiteLLM, Ollama, vLLM: name it and its address"))
             got = self.select("Which service?", rows, subtitle="Its API key (for Vertex AI, the project) is asked for "
                                                                "next; a key is kept in auth.json.")
             if got is None:
@@ -2559,14 +2561,19 @@ class Interactive:
                 else:
                     self.login_key(other[got], default=True)
                 return self.adopt_credentials()
-            self.say("A gateway (LiteLLM, OpenRouter) or a local server (Ollama, vLLM) is named in "
-                     f"{short_path(session.settings_path())}: \"api_base\" and \"provider\", or \"gateway\" for one "
-                     "that serves several model families. `freehand login --key-env NAME` saves its key.\n"
-                     f"How to: docs/gateway.md · {GATEWAY_DOC}")
-            return not missing
+            return self.login_compatible()
+        if pick == 5:
+            return self.login_compatible()
         if pick == 4:
             import argparse
-            cli.login_copilot(argparse.Namespace(no_browser=False, default=True))
+            from freehand.runtime import copilot
+            # The question `freehand login copilot` asks, put before any device code is shown.
+            if self.select("Keep the GitHub sign-in in a file?", [("Continue", "shows a GitHub device code next"),
+                                                                 ("Cancel", "nothing is saved")],
+                           filterable=False, subtitle=copilot.storage_notice()) == 0:
+                cli.login_copilot(argparse.Namespace(no_browser=False, default=True, allow_plaintext=True))
+            else:
+                self.say("Copilot sign-in cancelled; nothing was saved.", "dim")
         elif pick == 0:
             self.login_chatgpt()
         elif pick in (1, 2):
@@ -2685,6 +2692,85 @@ class Interactive:
             gone = f" (removed the previous provider's {', '.join(dropped)} from {where})" if dropped else ""
             self.say(f"New sessions use {label}{gone}.", "dim")
 
+    def login_compatible(self) -> bool:
+        """Add a service that speaks Chat Completions at an address of its own: asked for in the terminal, tried for
+        its models, and saved as a named connection new sessions use. Esc at any question saves nothing."""
+        from freehand import workbench
+        name = self.ask("Name", "How it is listed under Settings and /model.", default="Custom")
+        if name is None:
+            self.say("Nothing was saved.", "dim")
+            return False
+        if len(name.strip()) > 80:                       # the same limit mutate enforces, before the rest is asked
+            self.say("Name the connection (1–80 characters). Nothing was saved.", "err")
+            return False
+        base = self.ask("Address", "The service's API address, usually ending in /v1.")
+        if base is None:
+            self.say("Nothing was saved.", "dim")
+            return False
+        try:
+            base = workbench.endpoint(base.strip())
+        except workbench.WorkbenchError as exc:
+            # endpoint() answers every refusal the same way (its own WorkbenchError is a ValueError); the rule it
+            # enforces is what the person needs to see.
+            self.say(f"{exc} Use an HTTPS address (HTTP only for localhost), with no credentials in it, no query "
+                     "and no fragment. Nothing was saved.", "err")
+            return False
+        where = short_path(auth.Store().path)
+        key = self.secret("API key (optional)", "Leave empty for a local server that needs none. It is not shown and "
+                                                f"is saved in {where}, which only your account can read.",
+                          allow_empty=True)
+        if key is None:
+            self.say("Nothing was saved.", "dim")
+            return False
+        key = key.strip()
+        # Nothing is saved yet, so the service is asked with the key just typed (and with none when there is none):
+        # a variable of this connection would still be empty.
+        try:
+            models = [m["slug"] for m in auth.list_models(key or None, base) if m.get("slug")]
+        except Exception as exc:                             # noqa: BLE001  (any failure: the model ID is typed)
+            self.say(connections.discovery_error(exc)[1], "warn")
+            models = []
+        if models:
+            try:
+                models = connections.clean_models(models)   # before anything is written: no half-saved connection
+            except workbench.WorkbenchError as exc:
+                self.say(f"{exc} Nothing was saved.", "err")
+                return False
+            pick = self.select("Which model?", [(m, "") for m in models],
+                               typed=("Use “{}”", "a model the service does not list"))
+            if pick is None:
+                self.say("Nothing was saved.", "dim")
+                return False
+            model = models[pick] if isinstance(pick, int) else str(pick).strip()
+        else:
+            typed = self.ask("Model ID", "The model to use, as the service names it.")
+            if typed is None:
+                self.say("Nothing was saved.", "dim")
+                return False
+            model = typed.strip()
+        # the service names the model: neither its escapes nor its line breaks may reach the terminal
+        shown = " ".join(plain_line(model).splitlines())
+        try:
+            # No api_key_env here: mutate gives the connection a variable of its own and saves the key under it.
+            saved = connections.mutate({"operation": "save", "name": name.strip() or "Custom", "default": True,
+                                        "key": key or None,
+                                        "config": {"provider": providers.CHAT, "api_base": base,
+                                                   "auth": "api_key" if key else "none", "model": model}})
+            if models:
+                try:
+                    connections.mutate({"operation": "models", "id": saved["id"], "models": models})
+                except workbench.WorkbenchError as exc:
+                    # the connection and key are written already: the message must say so
+                    self.say(f"{exc} {name.strip() or 'Custom'} was saved with {shown} and is the default; "
+                             "its model list was not.", "err")
+                    return False
+        except workbench.WorkbenchError as exc:
+            self.say(f"{exc} Nothing was saved.", "err")
+            return False
+        del key                                                  # it is in auth.json now and nowhere else here
+        self.say(f"{name.strip() or 'Custom'} saved: {base} with {shown}. New sessions use it.", "ok")
+        return self.adopt_credentials()
+
     def adopt_credentials(self) -> bool:
         """After a sign-in: can this session use it? One that has not said anything yet and was made for another
         provider gives way to a session for the provider new sessions now use, in the same folder."""
@@ -2699,7 +2785,8 @@ class Interactive:
         discard(before if usable else d)
         if usable:
             self.open(d)
-            self.say(f"This session now uses {cfg.get('model')} ({cfg.get('provider')}).", "dim")
+            self.say(f"This session now uses {' '.join(plain_line(str(cfg.get('model'))).splitlines())} "
+                     f"({cfg.get('provider')}).", "dim")
         return usable
 
     def logout(self) -> None:

@@ -17,6 +17,7 @@ freehand check            # a few small live requests that confirm the sign-in w
 freehand --provider anthropic        # Claude through the Anthropic API (ANTHROPIC_API_KEY)
 freehand --provider openai-chat --api-base https://openrouter.ai/api/v1 --model <id> --api-key-env OPENROUTER_API_KEY
 freehand models           # the models you can use (--provider for another provider's, --sync to refresh catalog)
+freehand models --api-base <url>   # an address not configured: its models; no config.json, no auth.json key
 freehand skills           # the skills a session here is told about
 freehand acp              # ACP v1 over stdio for editors and other clients (see acp.md)
 freehand web              # the same sessions in a browser window (see below)
@@ -34,15 +35,29 @@ ChatGPT, paste an OpenAI or an Anthropic API key, or how to set up a gateway or 
 until one is there; a pasted key is typed unseen and kept in `~/.freehand/auth.json` only. `/login` brings the same
 list back at any time.
 
+"Another service: OpenRouter, DeepSeek, Gemini…" and then "A gateway or a local server" sets up a service that speaks
+Chat Completions: it asks for a name, the address (`https://…/v1`; HTTPS unless the host is loopback, with no
+credentials, query or fragment), an optional API key (typed unseen) and a model. The models are read from the address,
+or the ID is typed when the service lists none. The result is a named connection that new sessions use; Esc at any
+question saves nothing. `freehand models --api-base <url>` lists an address before it is set up, and writes no
+`config.json` and adds no key to `auth.json`.
+
 ## Providers
 
 | Provider | Flag | Credentials |
 |---|---|---|
 | OpenAI Responses (default) | none | `freehand login` (ChatGPT plan), `freehand login openai` or `OPENAI_API_KEY` |
 | Anthropic Messages | `--provider anthropic` | `freehand login anthropic` or `ANTHROPIC_API_KEY` |
-| OpenAI-compatible Chat Completions | `--provider openai-chat --api-base <url> --api-key-env <VAR>` | the variable you name, or `freehand login --key-env <VAR>` |
+| OpenAI-compatible Chat Completions | `--provider openai-chat --api-base <url> --api-key-env <VAR>` | only the variable named (below) |
 
 Claude subscriptions cannot be used; Claude models need an API key.
+
+For a Chat Completions address a key is sent only from a variable the configuration names: `--api-key-env <VAR>`,
+`api_key_env` in `~/.freehand/config.json`, or the `FREEHAND_CONNECTION_<CID>_API_KEY` a saved connection gets.
+`freehand login --key-env <VAR>` saves a key under a name you pick. The provider's own key is not sent to such an
+address: `OPENAI_API_KEY` is never a fallback for `openai-chat`. `openai-responses` and `anthropic` are unchanged and
+still send their own default variable to a custom `api_base`. When a Chat Completions address answers 401 and no key
+variable is named, the message names `--api-key-env NAME` and `freehand login --key-env NAME`.
 
 Choose a frontier model, such as GPT-6-astra, Claude Opus 5.5 or Gemini 4 Carbon. Freehand leaves the decisions to the
 model; with lower-tier models (GPT-6 Sol, Claude Sonnet 5.5, DeepSeek V4.1 Flash) the paper found each model's
@@ -105,7 +120,7 @@ sharing.
 | `/status`, `/usage` | model, credentials, context, token use, MCP servers and skills |
 | `/new` (or `/clear`), `/rename` | start a fresh session (in the same folder, as trusted as this one), name this one |
 | `/mcp` | your MCP servers; pick one to list its tools (`/mcp NAME`) |
-| `/login` | continue with ChatGPT or paste an API key (typed unseen) |
+| `/login` | continue with ChatGPT, paste an API key (typed unseen), or add a compatible service (above) |
 | `/logout` | remove the ChatGPT sign-in or a saved key; asks which when there are several |
 | `/help`, `/quit` (or `/exit`) | commands by group and the keys; leave |
 

@@ -99,7 +99,10 @@ def credential(config: dict) -> dict:
     if mode == "google":                                    # Vertex AI: the Google Cloud sign-in, never a saved key
         ready = auth.google_problem() is None
         return {"source": "sign-in" if ready else "", "variable": "", "ready": ready, "saved": False}
-    env = (config.get("gateway") or {}).get("api_key_env") or config.get("api_key_env") or prov.api_key_env
+    # A Chat Completions address is always a third party: only a variable the config names signs its calls, so with
+    # none named there is no credential to report however the provider's own variable is set.
+    env = (config.get("gateway") or {}).get("api_key_env") or config.get("api_key_env")
+    env = env or ("" if prov.name == providers.CHAT else prov.api_key_env)
     source = ""
     if mode == "none":
         source = "none"
@@ -258,9 +261,12 @@ def mutate(request: dict) -> dict:
             require(cid or len(profiles) < 100, "At most 100 connections may be saved.")
             cid = cid or uuid.uuid4().hex[:12]
             # Custom connections get isolated credentials unless the person explicitly shares a variable (and those
-            # signed by a sign-in, Copilot's or Google's, take none).
-            if (not config.get("api_key_env") and not config.get("gateway") and cid != "current"
-                    and config["provider"] != providers.COPILOT and config.get("auth") != "google"):
+            # signed by a sign-in, Copilot's or Google's, take none). A Chat Completions connection needs one even
+            # when it is the migrated `current` profile: the runtime never falls back to the provider's own variable
+            # there, so a key saved under it would be stored and never sent.
+            if (not config.get("api_key_env") and not config.get("gateway")
+                    and config["provider"] != providers.COPILOT and config.get("auth") != "google"
+                    and (cid != "current" or config["provider"] == providers.CHAT)):
                 config["api_key_env"] = f"FREEHAND_CONNECTION_{cid.upper()}_API_KEY"
             previous = profiles.get(cid)
             check_required = (previous is None or identity(previous["config"]) != identity(config)
@@ -326,7 +332,10 @@ def picker_config(cid: str | None, cwd: Path) -> dict:
     for key in (*session.CONNECTION_SETTINGS, "accounts", "model_defaults", "connection_id"):
         cfg.pop(key, None)
     prov = providers.get(config.get("provider") or providers.RESPONSES)
-    cfg.update(provider=prov.name, api_base=prov.api_base, api_key_env=prov.api_key_env, auth="auto", gateway=None)
+    # A Chat Completions address is always a third party: listing its models sends a key only from a variable the
+    # profile names, never the provider's own.
+    key_env = None if prov.name == providers.CHAT else prov.api_key_env
+    cfg.update(provider=prov.name, api_base=prov.api_base, api_key_env=key_env, auth="auto", gateway=None)
     cfg.update(config)
     # A profile without an explicit model runs the provider's default (new_config sets it); current answers it.
     cfg.setdefault("model", session.DEFAULT_MODELS.get(prov.name))

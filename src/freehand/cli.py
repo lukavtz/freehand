@@ -220,6 +220,20 @@ def remote_sign_in(port: int = auth.DEFAULT_PORT) -> str | None:
 
 def login_copilot(args: argparse.Namespace) -> int:
     from freehand.runtime import copilot
+    if not getattr(args, "allow_plaintext", False):
+        # Asked before the device code, so that an authorization on GitHub is never thrown away by a later "no".
+        print(copilot.storage_notice())
+        if not sys.stdin.isatty():
+            print("Copilot sign-in needs your agreement to that: pass --allow-plaintext, or use a supported "
+                  "environment token; see docs/copilot.md.", file=sys.stderr)
+            return 1
+        try:
+            agreed = input("Keep the sign-in in that file? [y/N] ").strip().lower() in ("y", "yes")
+        except EOFError:
+            agreed = False
+        if not agreed:
+            print("Nothing was saved.")
+            return 1
 
     def notify(message: dict) -> None:
         data = message.get("login")
@@ -230,7 +244,7 @@ def login_copilot(args: argparse.Namespace) -> int:
                 webbrowser.open(data["url"])
     try:
         print("Starting the official Copilot runtime (first use may download it).", flush=True)
-        result = copilot.invoke("login", notify=notify, timeout=600)
+        result = copilot.invoke("login", notify=notify, timeout=600, data={"allow_plaintext": True})
         if not result.get("authenticated"):
             print("GitHub Copilot sign-in was not completed.", file=sys.stderr)
             return 1
@@ -376,13 +390,24 @@ def cmd_models(args: argparse.Namespace) -> int:
         return 0
     prov = providers.get(name)
     mine = (settings.get("provider") or providers.RESPONSES) == name     # api_base and the key variable are its own
-    base = str((gw or {}).get("api_base") or (mine and settings.get("api_base")) or prov.api_base)
-    env = str((gw or {}).get("api_key_env") or (mine and settings.get("api_key_env")) or prov.api_key_env)
+    # a flag wins over the gateway and the settings, and nothing here is saved: this command only
+    given_base, given_env = getattr(args, "api_base", None), getattr(args, "api_key_env", None)
+    base = str(given_base or (gw or {}).get("api_base") or (mine and settings.get("api_base")) or prov.api_base)
+    # a Chat Completions address never gets the provider's own key variable: only one the settings or a flag name
+    own = "" if name == providers.CHAT else prov.api_key_env
+    # An address typed on the command line gets no key at all unless --api-key-env names one: nothing configured for
+    # another address (the provider's own, the settings', a gateway's) may be sent to it.
+    env = str(given_env or "") if given_base else str(
+        given_env or (gw or {}).get("api_key_env") or (mine and settings.get("api_key_env")) or own)
     if not base:
-        print('This provider has no address of its own: set "api_base" in config.json.', file=sys.stderr)
+        print('This provider has no address of its own: set "api_base" in config.json or pass --api-base.',
+              file=sys.stderr)
         return 1
     try:
-        if name == providers.RESPONSES and not gw and auth.Store().has_login():
+        # The sign-in token is OpenAI's own: it goes to OpenAI's own address only, and never beside a key variable
+        # named on the command line (agent.plan_signs).
+        if (name == providers.RESPONSES and not gw and not given_env
+                and base.rstrip("/") == prov.api_base.rstrip("/") and auth.Store().has_login()):
             # Not shortened: the server rotates the refresh token before it answers, so a refresh cut off at 5 s
             # leaves a retired token behind and the next refresh signs the person out.
             token = auth.Store().access_token()
@@ -391,7 +416,8 @@ def cmd_models(args: argparse.Namespace) -> int:
         else:
             key = providers.api_key(env)
             if not key and base.rstrip("/") == prov.api_base.rstrip("/"):
-                print(session.credentials_problem({"provider": name}) or f"Set {env}.", file=sys.stderr)
+                print(session.credentials_problem({"provider": name}) or (f"Set {env}." if env else
+                      "No key for this address: pass --api-key-env with the variable that holds it."), file=sys.stderr)
                 return 1
             if name == providers.ANTHROPIC:
                 models = [{"slug": m["slug"], "name": m.get("display_name") or m["slug"]}
@@ -1215,6 +1241,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--new-account", action="store_true", help="register another ChatGPT account")
     p.add_argument("--port", type=int, default=auth.DEFAULT_PORT, help="local callback port (default 1455)")
     p.add_argument("--no-browser", action="store_true", help="print the sign-in link instead of opening a browser")
+    p.add_argument("--allow-plaintext", action="store_true", help="copilot: agree, without being asked, that the "
+                   "GitHub sign-in is kept in a file under Freehand's home instead of the system keychain")
     p.set_defaults(func=cmd_login)
     p = sub.add_parser("logout", help="revoke and remove the ChatGPT sign-in, or remove a saved API key")
     p.add_argument("service", nargs="?", default="chatgpt", choices=["chatgpt", "copilot", *KEY_SERVICES])
@@ -1227,6 +1255,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--sync", action="store_true",
                    help="refresh models.json context windows and pricing from the model catalog (models.dev)")
     p.add_argument("--catalog-url", help="override the catalog JSON URL for --sync")
+    p.add_argument("--api-base", metavar="URL",
+                   help="list this address instead of the saved one, for this command only (nothing is written)")
+    p.add_argument("--api-key-env", metavar="NAME",
+                   help="send the key of this environment variable, and only this one, for this command only")
     p.set_defaults(func=cmd_models)
     p = sub.add_parser("sessions", help="list, export or delete sessions")
     p.add_argument("action", nargs="?", choices=["list", "export", "rm"], default="list")

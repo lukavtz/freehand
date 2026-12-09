@@ -219,6 +219,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "shell_environment_policy": None,
     "send_reasoning": "auto",
     "request_extra": None,
+    "request_headers": None,
     "accounts": None,
     "retry_budget_s": None,
     "request_max_retries": 4,
@@ -259,6 +260,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
                                     "ignore_default_excludes, exclude, include_only, set",
         "send_reasoning": "openai-chat: auto | true | false: send earlier reasoning back where the model expects it",
         "request_extra": "openai-chat: extra request fields for the service, e.g. {\"reasoning\": {\"effort\": \"high\"}}",
+        "request_headers": "openai-chat: extra request headers for the service, e.g. {\"api-version\": \"2026-01-01\"};"
+                           " Content-Type and Authorization are not accepted",
         "retry_budget_s": "optional cap on accumulated retry waits per model call, excluding request time; "
                           "null = use retry counts and keep waiting for a lost network",
         "request_max_retries": "HTTP request retries (0-100, default 4)",
@@ -698,6 +701,14 @@ def plan_signs(cfg: dict[str, Any]) -> bool:
     return _auth.Store().has_login()
 
 
+def key_env(cfg: dict[str, Any], provider: Any) -> str | None:
+    """The variable a config's key comes from: the one it names, else the provider's own. A Chat Completions address
+    is always a third party, so there the provider's own key is never a fallback."""
+    if provider.name == _providers.CHAT:
+        return cfg.get("api_key_env") or None
+    return cfg.get("api_key_env") or provider.api_key_env
+
+
 class Agent:
     # Session metadata can retain an older version after an upgrade.
     user_agent = f"freehand/{VERSION}"
@@ -718,6 +729,7 @@ class Agent:
         self.edited_pending: bool = False   # an edited transcript has not yet been accepted by the API
         self.context_est: int | None = None # the estimated context after an edit, until a request reports usage
         self.notes: list[str] = []          # harness notes queued for the next turn
+        self.state_loaded = False           # start() has read the session's transcript and metadata
         self.meta: dict[str, Any] = {
             "turn": 0, "t0": now(), "status": "running", "finish_summary": None, "model_calls": 0,
             "input_tokens": 0, "cached_tokens": 0, "cache_write_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0,
@@ -1098,7 +1110,7 @@ class Agent:
         if plan_signs(self.cfg):
             return _auth.Store().access_token(force_refresh), "chatgpt"
         if mode in ("auto", "api_key"):
-            key = _providers.api_key(self.cfg.get("api_key_env") or self.provider.api_key_env)
+            key = _providers.api_key(key_env(self.cfg, self.provider))
             if key:
                 return key, "api_key"
         return None, "none"
@@ -1213,7 +1225,7 @@ class Agent:
         # a sentence ends with a full stop, unless it ends with a link, which the stop would break when clicked
         detail = detail if detail.endswith((".", "!", "?")) or re.search(r"https?://\S+$", detail) else detail + "."
         chatgpt = self.meta.get("auth") == "chatgpt"
-        env = self.cfg.get("api_key_env") or self.provider.api_key_env
+        env = key_env(self.cfg, self.provider)
         retried = f", still after retrying for {exc.retried_s:.0f}s" if exc.retried_s else ""
         status = exc.status
         if status == 0:
@@ -1221,8 +1233,13 @@ class Agent:
         if status == 401 and self.provider.name == _providers.COPILOT:
             return "GitHub Copilot sign-in was not accepted. Run `freehand login copilot` to sign in again."
         if status == 401:
-            fix = (f"Run {self.login_hint} to sign in again." if chatgpt else
-                   f"Check the key in ${env}, or save a new one with {self.login_hint}.")
+            if chatgpt:
+                fix = f"Run {self.login_hint} to sign in again."
+            elif not env:
+                fix = ("No API key is sent to this address: name the variable holding one with --api-key-env NAME, "
+                       "or save a key under a new name with `freehand login --key-env NAME`.")
+            else:
+                fix = f"Check the key in ${env}, or save a new one with {self.login_hint}."
             return f"{host} did not accept the {'ChatGPT sign-in' if chatgpt else 'API key'} (HTTP 401): {detail} {fix}"
         if status == 402 or exc.code == "insufficient_quota":
             return f"{host} says the account has no credit or quota left (HTTP {status}): {detail}"
@@ -1608,6 +1625,7 @@ class Agent:
     def start(self) -> bool:
         """Load state, config and prompt. Returns whether an earlier run of this session was resumed."""
         resumed = self.load_state()
+        self.state_loaded = True
         self.load_config()
         previous = getattr(self, "provider", None)
         if hasattr(previous, "close"):
@@ -1858,17 +1876,22 @@ def main() -> int:
         return agent.run()
     except SystemExit:
         raise
+    except SessionBusy as exc:
+        # Another process owns the session. Its files are current; this process loaded nothing to save.
+        agent.log(f"not started: {exc}")
+        return 2
     except BaseException:  # noqa: BLE001
         tb = traceback.format_exc()
         agent.log("crash:\n" + tb)
         agent.meta["status"] = "error"
         agent.meta["crashes"] += 1
         agent.meta["finish_summary"] = "harness process crashed; see .state/last_error.txt"
-        try:
-            agent.save_transcript(good=False)
-            agent.save_meta()
-        except Exception:  # noqa: BLE001
-            pass
+        if agent.state_loaded:
+            try:
+                agent.save_transcript(good=False)
+                agent.save_meta()
+            except Exception:  # noqa: BLE001
+                pass
         (agent.state_dir / "last_error.txt").write_text(tb, encoding="utf-8")
         return 1
 

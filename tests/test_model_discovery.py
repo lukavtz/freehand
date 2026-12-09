@@ -172,6 +172,28 @@ def test_chatgpt_cli_bounds_signin_and_model_requests(monkeypatch, capsys):
     assert not capsys.readouterr().err
 
 
+def test_models_command_keeps_the_signin_token_off_an_address_it_was_not_issued_for(monkeypatch, capsys):
+    """The ChatGPT sign-in goes only to OpenAI's own Responses address, and never beside a key variable of its own."""
+    session.write_settings({"provider": "openai-responses", "auth": "chatgpt"})
+    monkeypatch.setenv("THIRD_KEY", "sk-third-party")
+    monkeypatch.setattr(auth.Store, "has_login", lambda self: True)
+    monkeypatch.setattr(auth.Store, "access_token", lambda self, *a, **k: "signin-token-fixture")
+    seen = []
+    monkeypatch.setattr(auth, "list_models", lambda token, base, timeout=5: seen.append((token, base)) or [])
+    monkeypatch.setattr(session, "refresh_models", lambda *a, **k: [])
+
+    def call(**flags):
+        assert cli.cmd_models(argparse.Namespace(provider="openai-responses", sync=False, **flags)) == 0
+
+    call(api_base="https://third.example/v1", api_key_env="THIRD_KEY")
+    call(api_base="https://third.example/v1", api_key_env=None)
+    call(api_base=None, api_key_env=None)
+    assert seen == [("sk-third-party", "https://third.example/v1"),
+                    (None, "https://third.example/v1"),
+                    ("signin-token-fixture", "https://api.openai.com/v1")]
+    assert not capsys.readouterr().err
+
+
 @pytest.mark.parametrize("provider", ["anthropic", "openai-chat"])
 def test_cli_times_out_without_retrying_a_silent_service(client, model_service, provider):
     configure(client, model_service, provider)
@@ -181,3 +203,50 @@ def test_cli_times_out_without_retrying_a_silent_service(client, model_service, 
     assert 4 <= time.monotonic() - start < 10
     assert result.returncode == 1 and not result.stdout
     assert result.stderr.strip() == "Connection check timed out. Try again later."
+
+
+def test_models_command_lists_an_address_that_is_not_configured_yet(client, monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(auth, "list_models", lambda token, base, timeout=5: seen.append((token, base)) or
+                        [{"slug": "remote-a", "name": "remote-a"}])
+    before = session.settings_path().read_bytes()
+    rc = cli.cmd_models(argparse.Namespace(provider="openai-chat", api_base="https://remote.example/v1",
+                                           api_key_env=None, sync=False))
+    assert rc == 0 and seen == [(None, "https://remote.example/v1")]
+    assert capsys.readouterr().out == "remote-a\n"
+    assert session.settings_path().read_bytes() == before
+
+
+def test_models_command_sends_only_the_key_variable_it_is_given(client, monkeypatch, capsys):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-must-not-leave")
+    monkeypatch.setenv("REMOTE_KEY", "sk-remote")
+    seen = []
+    monkeypatch.setattr(auth, "list_models", lambda token, base, timeout=5: seen.append(token) or [])
+    assert cli.cmd_models(argparse.Namespace(provider="openai-chat", api_base="https://remote.example/v1",
+                                             api_key_env=None, sync=False)) == 0
+    assert cli.cmd_models(argparse.Namespace(provider="openai-chat", api_base="https://remote.example/v1",
+                                             api_key_env="REMOTE_KEY", sync=False)) == 0
+    assert seen == [None, "sk-remote"]
+
+
+def test_models_command_sends_no_key_to_an_address_typed_on_the_command_line(client, monkeypatch, capsys):
+    """A typed address gets no key at all unless --api-key-env names one: not the provider's, not a gateway's."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-must-not-leave")
+    monkeypatch.setenv("TYPED_KEY", "sk-typed")
+    monkeypatch.setattr(auth.Store, "has_login", lambda self: False)
+    seen = []
+    monkeypatch.setattr(auth, "list_models", lambda token, base, timeout=5: seen.append(token) or [])
+    monkeypatch.setattr(session, "refresh_models", lambda *a, **k: [])
+
+    def call(**flags):
+        assert cli.cmd_models(argparse.Namespace(provider=None, sync=False, **flags)) == 0
+
+    session.write_settings({"provider": "openai-responses"})
+    call(api_base="http://192.168.1.5:8000/v1", api_key_env=None)          # default provider, typed address
+    call(api_base="http://192.168.1.5:8000/v1", api_key_env="TYPED_KEY")   # the variable named beside it
+    session.write_settings({"provider": "openai-responses",
+                            "gateway": {"api_base": "http://127.0.0.1:4000/v1", "api_key_env": "OPENAI_API_KEY"}})
+    call(api_base="http://192.168.1.5:8000/v1", api_key_env=None)          # a gateway's key belongs to its address
+    call(api_base=None, api_key_env=None)                                  # nothing typed: unchanged
+    assert seen == [None, "sk-typed", None, "sk-openai-must-not-leave"]
+    assert not capsys.readouterr().err

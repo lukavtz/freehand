@@ -63,6 +63,17 @@ def test_a_gateway_or_a_local_server_needs_no_credentials():
     assert "freehand login" in session.credentials_problem({"provider": "openai-responses"})
 
 
+def test_a_401_from_a_chat_completions_address_without_a_key_names_the_flag(tmp_path):
+    from fakes import make_session
+    from freehand.runtime.agent import Agent, ModelError
+    h = make_session(tmp_path, "http://127.0.0.1:9/v1", provider="openai-chat", model="m", pricing_per_token=None)
+    agent = Agent(h)
+    agent.start()                                    # reads the session's config.json and prompt.md
+    text = agent.failure_text(ModelError(401, '{"error": {"message": "bad key"}}'))
+    assert "--api-key-env" in text and "login --key-env" in text
+    assert "$OPENAI_API_KEY" not in text and "save one with freehand login." not in text
+
+
 def test_a_saved_api_key_signs_requests_and_is_never_printed(tmp_path, monkeypatch, capsys, isolated_home):
     monkeypatch.setattr(sys, "stdin", io.StringIO("sk-saved-key\n"))
     assert cli.main(["login", "openai"]) == 0

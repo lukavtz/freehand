@@ -540,6 +540,16 @@ class _SocketTracker:
             setter(None)
 
 
+class _KeyedNoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would copy the Authorization header (the key) to the new host or scheme; a keyed 3xx is an error.
+    Keyless requests still redirect: a local server may legitimately answer with a Location."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if req.has_header("Authorization"):
+            return None                 # urllib then raises HTTPError for the 3xx itself
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _abortable_opener(tracker: _SocketTracker) -> urllib.request.OpenerDirector:
     def wrap_create(orig: Any) -> Any:
         def create(*args: Any, **kwargs: Any) -> Any:
@@ -567,7 +577,7 @@ def _abortable_opener(tracker: _SocketTracker) -> urllib.request.OpenerDirector:
             # check_hostname argument (the context carries it), and passing either fails every HTTPS call there.
             return self.do_open(_HTTPSConn, req, context=self._context)
 
-    return urllib.request.build_opener(_HTTPHandler(), _HTTPSHandler())
+    return urllib.request.build_opener(_HTTPHandler(), _HTTPSHandler(), _KeyedNoRedirect())
 
 
 class _TrackedNetStream:
@@ -633,7 +643,12 @@ def _post(agent: Any, url: str, headers: dict[str, str], body: dict[str, Any], r
                 finally:
                     agent._resp = None
     except urllib.error.HTTPError as exc:
-        raise HTTPStatusError(exc.code, exc.read().decode("utf-8", "replace"), _retry_after(exc.headers)) from None
+        body = exc.read().decode("utf-8", "replace")
+        if exc.code in (301, 302, 303, 307, 308) and req.has_header("Authorization"):
+            body = json.dumps({"error": {"message": "the API answered with a redirect instead of a reply; a keyed "
+                                                    "request never follows one. Point api_base at the address "
+                                                    "that answers the request itself."}})
+        raise HTTPStatusError(exc.code, body, _retry_after(exc.headers)) from None
 
 
 # ----------------------------------------------------------------------------------------------------------------- #
@@ -783,6 +798,12 @@ def _chat_mark_anthropic_cache(messages: list[dict[str, Any]]) -> list[dict[str,
             blocks[-1] = {**blocks[-1], "cache_control": {"type": "ephemeral"}}
             out[idx] = {**out[idx], "content": blocks}
     return out
+
+
+# Header names a configured request_headers entry may never set: the runtime's own (Content-Type, Authorization,
+# x-session-id) and the ones the transport owns (length, host, framing, connection).
+_OWNED_HEADERS = frozenset({"content-type", "authorization", "content-length", "host", "x-session-id",
+                            "connection", "transfer-encoding"})
 
 
 class Chat:
@@ -957,6 +978,10 @@ class Chat:
             headers["Authorization"] = f"Bearer {token}"
         if "openrouter.ai" in (urllib.parse.urlparse(str(agent.cfg["api_base"])).hostname or "").lower():
             headers["x-session-id"] = str(uuid.UUID(agent.meta["session_id"]))
+        # Configured headers go on last, but never over the ones the runtime or the transport owns: urllib capitalises
+        # header keys, so a configured "content-length" would shadow the real one while the body is still written.
+        headers.update({str(k): str(v) for k, v in (agent.cfg.get("request_headers") or {}).items()
+                        if str(k).lower() not in _OWNED_HEADERS})
         url = str(agent.cfg["api_base"]).rstrip("/") + "/chat/completions"
         body = self.body(agent)
         agent.sending(body, "messages")
@@ -1187,8 +1212,9 @@ class Anthropic:
             items.append(self.note(text))
 
     def pair_calls(self, items: list[dict[str, Any]], text: str) -> int:
-        """Missing results go in a user message right after their assistant message (the API merges it with the user
-        message that follows, so the tool_result blocks come first, as they must)."""
+        """Missing results go in a user message right after their assistant message. On the wire it is joined with
+        the results that follow (joined_results), and the API merges it with a user message after it, so the
+        tool_result blocks come first, as they must."""
         missing = set(self.open_calls(items))
         added = 0
         i = 0
@@ -1320,6 +1346,23 @@ class Anthropic:
             out.append(m)
         return out
 
+    @staticmethod
+    def joined_results(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Consecutive user messages made only of tool results go out as one; the transcript keeps one per result.
+        Anthropic's API joins them itself. An Anthropic-compatible endpoint that does not finds the later results of
+        parallel calls missing from the message after the calls and refuses every request of the session."""
+        def results(m: dict[str, Any]) -> bool:
+            c = m.get("content")
+            return (m.get("role") == "user" and isinstance(c, list) and bool(c)
+                    and all(isinstance(b, dict) and b.get("type") == "tool_result" for b in c))
+        out: list[dict[str, Any]] = []
+        for m in messages:
+            if out and results(m) and results(out[-1]):
+                out[-1] = {**out[-1], "content": out[-1]["content"] + m["content"]}
+            else:
+                out.append(m)
+        return out
+
     def tools(self, specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # Streamed requests: tool inputs (patches can be long) stream as generated; they are validated before running.
         return [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"],
@@ -1387,7 +1430,8 @@ class Anthropic:
         model = cfg["model"]
         old = claude_name(model).startswith(NO_ADAPTIVE_THINKING)
         max_tokens = int(cfg.get("max_output_tokens") or (64000 if old else MAX_TOKENS))
-        messages = self.materialize_images(self.sendable(agent.items), cfg.get("workdir") or "/app")
+        messages = self.materialize_images(self.joined_results(self.sendable(agent.items)),
+                                           cfg.get("workdir") or "/app")
         system = takes_system(model)
         # A system message must precede an assistant message or end the list. One that does not (the person's next
         # message, or an item the model appended to its transcript, follows it), and every one on a model that takes
